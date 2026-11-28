@@ -135,7 +135,11 @@ export default function ReleaseNotesView() {
 
         <footer className="rnFoot">
           <span className="rnSource">
-            {payload.source === 'github' ? '来自 GitHub Release Notes' : '通用更新说明'}
+            {payload.source === 'cloud'
+              ? '来自阿里云 OSS 更新日志'
+              : payload.source === 'github'
+                ? '来自 GitHub Release Notes'
+                : '通用更新说明'}
           </span>
           <button
             ref={primaryRef}

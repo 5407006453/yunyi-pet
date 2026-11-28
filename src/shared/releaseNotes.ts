@@ -5,10 +5,11 @@
 
 export const RELEASE_NOTES_LAST_RUN_KEY = 'last_run_version'
 export const RELEASE_NOTES_PENDING_KEY = 'pending_release_notes'
+export const UPDATE_NOTES_FILE_NAME = 'update-notes.json'
 
 export const DEFAULT_RELEASE_NOTES = '本次更新优化了系统稳定性，修复了若干已知问题。'
 
-export type ReleaseNotesSource = 'github' | 'fallback'
+export type ReleaseNotesSource = 'cloud' | 'github' | 'fallback'
 
 export type ReleaseNotesPayload = {
   version: string
@@ -21,6 +22,74 @@ export type PendingReleaseNotes = {
   notes: string | null
   source: ReleaseNotesSource
   cachedAt: string
+}
+
+/**
+ * 阿里云 OSS 发版附带的 update-notes.json。
+ * 推荐结构：
+ * {
+ *   "latest": "0.3.5-beta",
+ *   "notes": {
+ *     "0.3.5-beta": "更新说明纯文本或字符串数组"
+ *   }
+ * }
+ * 也兼容单版本结构：{ "version": "0.3.5-beta", "notes": "..." }。
+ */
+export type CloudUpdateNotesFile = {
+  latest?: unknown
+  version?: unknown
+  notes?: unknown
+}
+
+function normalizeVersionKey(value: unknown): string {
+  return typeof value === 'string' ? value.trim().replace(/^v/i, '') : ''
+}
+
+function notesToText(value: unknown): string | null {
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    return trimmed || null
+  }
+
+  if (Array.isArray(value)) {
+    const parts = value
+      .map((item) => {
+        if (typeof item === 'string') return item.trim()
+        if (item && typeof item === 'object' && 'note' in item) {
+          const note = (item as { note?: unknown }).note
+          return typeof note === 'string' ? note.trim() : ''
+        }
+        return ''
+      })
+      .filter(Boolean)
+    return parts.length > 0 ? parts.join('\n') : null
+  }
+
+  return null
+}
+
+export function parseCloudUpdateNotes(raw: unknown, version: string): string | null {
+  if (!raw || typeof raw !== 'object') return null
+
+  const root = raw as Record<string, unknown>
+  const wanted = normalizeVersionKey(version)
+  if (!wanted) return null
+
+  if (root.notes && typeof root.notes === 'object' && !Array.isArray(root.notes)) {
+    const notesMap = root.notes as Record<string, unknown>
+    const normalizedNotesMap = new Map(
+      Object.entries(notesMap).map(([key, value]) => [normalizeVersionKey(key), value])
+    )
+    const candidate = normalizedNotesMap.get(wanted)
+    const notes = notesToText(candidate)
+    if (notes) return notes
+  }
+
+  if (normalizeVersionKey(root.version) === wanted) {
+    return notesToText(root.notes)
+  }
+
+  return null
 }
 
 /** electron-updater 的 releaseNotes 可能是字符串，也可能是 { note } 数组。 */

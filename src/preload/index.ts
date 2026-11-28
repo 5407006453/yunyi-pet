@@ -306,6 +306,7 @@ const petApi = {
     ipcRenderer.invoke('app:info'),
 
   // 自动更新：渲染层只能检查、安装和订阅状态，不能接触 token 或任意 URL
+  getUpdateStatus: (): Promise<UpdateStatus | null> => ipcRenderer.invoke('update:get-status'),
   checkForUpdates: (): Promise<{
     ok: boolean
     available?: boolean

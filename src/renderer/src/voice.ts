@@ -173,6 +173,13 @@ function playUrl(url: string | undefined, volume: number): boolean {
     const audio = new Audio(url)
     audio.volume = Math.min(1, Math.max(0, volume))
     current = audio
+    audio.addEventListener(
+      'ended',
+      () => {
+        if (current === audio) current = null
+      },
+      { once: true }
+    )
     void audio.play().catch(() => {
       // 系统禁音 / 设备被占用时静默失败，不弹错
     })

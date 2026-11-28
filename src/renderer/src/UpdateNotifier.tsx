@@ -26,6 +26,7 @@ export default function UpdateNotifier() {
 
   const installRequestedRef = useRef(false)
   const spokenKeyRef = useRef<string | null>(null)
+  const liveStatusReceivedRef = useRef(false)
 
   // 语音设置只在挂载时读取一次，并跟随设置窗变更；更新播报不重复触发。
   useEffect(() => {
@@ -68,8 +69,30 @@ export default function UpdateNotifier() {
     }
   }, [])
 
+  // 渲染层晚于主进程事件挂载时，先回填最近状态，避免更新卡片丢失。
+  useEffect(() => {
+    let active = true
+    void window.petApi
+      .getUpdateStatus()
+      .then((cached) => {
+        if (!active || !cached || liveStatusReceivedRef.current) return
+        setStatus(cached)
+        if (cached.phase === 'available' || cached.phase === 'downloaded') {
+          // 回填的是挂载前已经播报过的状态，不允许在设置窗/主窗重新挂载时重复播音。
+          spokenKeyRef.current = `${cached.phase}:${cached.version}`
+        }
+      })
+      .catch(() => {
+        // 旧 preload 或 IPC 异常时仍可依赖实时事件。
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
   useEffect(() => {
     return window.petApi.onUpdateStatus((next) => {
+      liveStatusReceivedRef.current = true
       setStatus(next)
       if (
         next.phase === 'available' ||
@@ -106,6 +129,14 @@ export default function UpdateNotifier() {
     playUpdateVoice(kind, voiceEnabled, voiceVolume)
   }, [status, voiceSettingsReady, voiceEnabled, voiceVolume])
 
+  // 设置窗里浮动卡片会占用右下角；出现卡片时给页脚预留空间，避免遮挡“检查更新”和结果文案。
+  useEffect(() => {
+    if (!IS_SETTINGS_WINDOW) return
+    const hasCard = Boolean(status && !dismissed)
+    document.body.classList.toggle('has-update-notifier', hasCard)
+    return () => document.body.classList.remove('has-update-notifier')
+  }, [status, dismissed])
+
   const handleInstall = async () => {
     if (installRequestedRef.current) return
 
@@ -134,7 +165,11 @@ export default function UpdateNotifier() {
   return (
     <>
       {showCard && status && (
-        <div className="updateNotifier" role="status" aria-live="polite">
+        <div
+          className={`updateNotifier${IS_SETTINGS_WINDOW ? ' updateNotifierSettings' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
           {status.phase === 'available' && (
             <>
               <div className="updateNotifierTitle">发现新版本 v{status.version}</div>

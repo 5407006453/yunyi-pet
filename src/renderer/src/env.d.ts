@@ -335,6 +335,7 @@ export interface PetApi {
   getAppInfo(): Promise<{ version: string; electron: string; platform: string }>
 
   /** electron-updater 自动更新 */
+  getUpdateStatus(): Promise<UpdateStatus | null>
   checkForUpdates(): Promise<{
     ok: boolean
     available?: boolean

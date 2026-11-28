@@ -1,14 +1,21 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, Notification } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { ProgressInfo, UpdateInfo } from 'electron-updater'
-import type { UpdateCheckResult, UpdateStatus } from '../shared/updates'
-import { normalizeReleaseNotes } from '../shared/releaseNotes'
+import { shouldSkipPeriodicUpdateCheck, type UpdateCheckResult, type UpdateStatus } from '../shared/updates'
+import { normalizeReleaseNotes, type ReleaseNotesSource } from '../shared/releaseNotes'
 import { savePendingReleaseNotes } from './releaseNotesStore'
+import { fetchCloudUpdateNotes } from './updateNotes'
+import { showTrayBalloon } from './tray'
+
+const PERIODIC_CHECK_MS = 30 * 60 * 1000
 
 let initialized = false
 let checkPromise: Promise<UpdateCheckResult> | null = null
 let downloadedInfo: UpdateInfo | null = null
 let installRequested = false
+let lastStatus: UpdateStatus | null = null
+let periodicTimer: NodeJS.Timeout | null = null
+let petWindowVisibleGetter: (() => boolean) | null = null
 
 function sendStatus(status: UpdateStatus): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -18,11 +25,45 @@ function sendStatus(status: UpdateStatus): void {
   }
 }
 
+function cacheAndSendStatus(status: UpdateStatus): void {
+  lastStatus = status
+  sendStatus(status)
+}
+
+function isPetWindowVisible(): boolean {
+  try {
+    return Boolean(petWindowVisibleGetter?.())
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 桌宠主窗隐藏到托盘时，更新卡片不可见；用托盘气泡 + 系统通知兜底。
+ * 主窗可见时不重复打扰，渲染层卡片已经是主交互入口。
+ */
+function notifyUpdateFallback(title: string, body: string): void {
+  if (isPetWindowVisible()) return
+
+  try {
+    showTrayBalloon(title, body)
+  } catch (error) {
+    console.error('[updater] tray balloon failed:', error)
+  }
+
+  try {
+    new Notification({ title, body }).show()
+  } catch (error) {
+    console.error('[updater] notification failed:', error)
+  }
+}
+
 // 0.3.4-beta：下载完成后不再弹原生对话框，唯一交互入口是渲染层 UpdateNotifier 卡片。
 
-export function initAutoUpdater(): void {
+export function initAutoUpdater(options: { getPetWindowVisible?: () => boolean } = {}): void {
   if (initialized) return
   initialized = true
+  petWindowVisibleGetter = options.getPetWindowVisible ?? null
 
   const feedUrl = process.env.YUNYI_UPDATE_FEED_URL?.trim()
   const devEnabled =
@@ -59,25 +100,31 @@ export function initAutoUpdater(): void {
     }
 
     autoUpdater.on('checking-for-update', () => {
-      sendStatus({ phase: 'checking' })
+      cacheAndSendStatus({ phase: 'checking' })
     })
 
     autoUpdater.on('update-available', (info) => {
       downloadedInfo = null
-      sendStatus({
+      // 提前预热云端日志缓存；下载完成时通常可直接命中。
+      void fetchCloudUpdateNotes(info.version, feedUrl)
+      cacheAndSendStatus({
         phase: 'available',
         version: info.version,
         releaseDate: info.releaseDate,
         releaseNotes: normalizeReleaseNotes(info.releaseNotes)
       })
+      notifyUpdateFallback(
+        `发现新版本 v${info.version}`,
+        '小驿正在后台下载，完成后会在托盘提醒你。'
+      )
     })
 
     autoUpdater.on('update-not-available', (info) => {
-      sendStatus({ phase: 'not-available', version: info?.version })
+      cacheAndSendStatus({ phase: 'not-available', version: info?.version })
     })
 
     autoUpdater.on('download-progress', (progress: ProgressInfo) => {
-      sendStatus({
+      cacheAndSendStatus({
         phase: 'downloading',
         percent: progress.percent,
         transferred: progress.transferred,
@@ -86,27 +133,44 @@ export function initAutoUpdater(): void {
       })
     })
 
-    autoUpdater.on('update-downloaded', (info) => {
+    autoUpdater.on('update-downloaded', async (info) => {
       downloadedInfo = info
       installRequested = false
+
+      const cloudNotes = await fetchCloudUpdateNotes(info.version, feedUrl)
+      const githubNotes = normalizeReleaseNotes(info.releaseNotes)
+      const notes = cloudNotes ?? githubNotes
+      const source: ReleaseNotesSource = cloudNotes
+        ? 'cloud'
+        : githubNotes
+          ? 'github'
+          : 'fallback'
+
       try {
-        savePendingReleaseNotes(info.version, normalizeReleaseNotes(info.releaseNotes))
+        savePendingReleaseNotes(info.version, notes, source)
       } catch (error) {
         // 缓存失败不能阻断重启安装；新版本启动时会走通用兜底文案。
         console.error('[updater] save release notes failed:', error)
       }
+
       // 只广播一次 downloaded 状态；渲染层负责唯一卡片和语音，主进程不再弹原生框。
-      sendStatus({ phase: 'downloaded', version: info.version })
+      cacheAndSendStatus({ phase: 'downloaded', version: info.version })
+      notifyUpdateFallback(
+        `新版本 v${info.version} 已下载完成`,
+        '点击托盘“显示小驿”，在更新卡片中选择“立即重启升级”。'
+      )
     })
 
     autoUpdater.on('error', (error: Error) => {
       // 断网、GitHub 访问失败、feed 解析失败都只记录和下发状态，不抛到主进程。
       console.error('[updater] error:', error?.message ?? error)
-      sendStatus({
+      cacheAndSendStatus({
         phase: 'error',
         message: error?.message ?? String(error)
       })
     })
+
+    ipcMain.handle('update:get-status', () => lastStatus)
 
     ipcMain.handle('update:check', () => checkForUpdatesManual())
 
@@ -132,9 +196,20 @@ export function initAutoUpdater(): void {
         }
       }
     })
+
+    // 桌宠长期常驻时，启动检查之后还要周期性复查；已有下载/安装流程时不重复发起。
+    if (!periodicTimer) {
+      periodicTimer = setInterval(() => {
+        if (shouldSkipPeriodicUpdateCheck(lastStatus, installRequested)) return
+        void checkForUpdatesManual().catch((error) => {
+          console.error('[updater] periodic check failed:', error)
+        })
+      }, PERIODIC_CHECK_MS)
+      periodicTimer.unref?.()
+    }
   } catch (error) {
     console.error('[updater] init failed:', error)
-    sendStatus({
+    cacheAndSendStatus({
       phase: 'error',
       message: error instanceof Error ? error.message : String(error)
     })

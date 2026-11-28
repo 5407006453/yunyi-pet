@@ -144,6 +144,8 @@ export default function SettingsView() {
   const [appInfo, setAppInfo] = useState<{ version: string; electron: string; platform: string } | null>(
     null
   )
+  const [updateCheckBusy, setUpdateCheckBusy] = useState(false)
+  const [updateCheckMsg, setUpdateCheckMsg] = useState('')
   const [diagnosticBusy, setDiagnosticBusy] = useState(false)
   const [diagnosticMsg, setDiagnosticMsg] = useState('')
   const [diagnosticOk, setDiagnosticOk] = useState(true)
@@ -1081,6 +1083,28 @@ export default function SettingsView() {
       setOcrFileDebugResult({ ok: false, reason: (err as Error).message })
     } finally {
       setOcrFileDebugBusy(false)
+    }
+  }
+
+  const handleCheckUpdate = async (): Promise<void> => {
+    if (updateCheckBusy) return
+    setUpdateCheckBusy(true)
+    setUpdateCheckMsg('正在检查更新...')
+    try {
+      const result = await window.petApi.checkForUpdates()
+      if (result.ok) {
+        setUpdateCheckMsg(
+          result.available
+            ? `发现新版本 v${result.version ?? ''}，已在更新卡片中显示`
+            : '当前已是最新版本'
+        )
+      } else {
+        setUpdateCheckMsg(`检查失败：${result.reason ?? '未知错误'}`)
+      }
+    } catch (err) {
+      setUpdateCheckMsg(`检查失败：${(err as Error).message}`)
+    } finally {
+      setUpdateCheckBusy(false)
     }
   }
 
@@ -2443,6 +2467,19 @@ export default function SettingsView() {
 
       <footer className="swFoot">
         <span>提示：右键点小驿也能打开这个窗口；双击小驿同样可以。</span>
+        <button
+          type="button"
+          className="swBtn ghost swUpdateBtn"
+          disabled={updateCheckBusy}
+          onClick={() => void handleCheckUpdate()}
+        >
+          {updateCheckBusy ? '检查中...' : '检查更新'}
+        </button>
+        {updateCheckMsg ? (
+          <span className="swTip" role="status" data-testid="update-check-msg">
+            {updateCheckMsg}
+          </span>
+        ) : null}
         {appInfo ? (
           <span className="swVer" data-testid="app-version" title={`Electron ${appInfo.electron} · ${appInfo.platform}`}>
             云驿灵宠 v{appInfo.version} · 内测版

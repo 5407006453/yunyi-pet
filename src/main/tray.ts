@@ -37,6 +37,7 @@ export function createTray(handlers: {
   onShow: () => void
   onOpen: () => void
   onReport: () => void
+  onCheckUpdate: () => void
   onQuit: () => void
 }): Tray {
   const icon = resolveTrayIcon()
@@ -47,6 +48,7 @@ export function createTray(handlers: {
     { label: '显示小驿', click: () => handlers.onShow() },
     { label: '今日战报', click: () => handlers.onReport() },
     { label: '打开设置', click: () => handlers.onOpen() },
+    { label: '检查更新', click: () => handlers.onCheckUpdate() },
     { type: 'separator' },
     { label: '退出', click: () => handlers.onQuit() }
   ])

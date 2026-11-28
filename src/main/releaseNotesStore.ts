@@ -6,7 +6,8 @@ import {
   RELEASE_NOTES_PENDING_KEY,
   compareVersions,
   type PendingReleaseNotes,
-  type ReleaseNotesPayload
+  type ReleaseNotesPayload,
+  type ReleaseNotesSource
 } from '../shared/releaseNotes'
 
 /**
@@ -45,7 +46,8 @@ export function readPendingReleaseNotes(): PendingReleaseNotes | null {
     return {
       version: parsed.version.trim(),
       notes: typeof parsed.notes === 'string' && parsed.notes.trim() ? parsed.notes : null,
-      source: parsed.source === 'github' ? 'github' : 'fallback',
+      source:
+        parsed.source === 'cloud' || parsed.source === 'github' ? parsed.source : 'fallback',
       cachedAt: typeof parsed.cachedAt === 'string' ? parsed.cachedAt : new Date().toISOString()
     }
   } catch (error) {
@@ -54,11 +56,15 @@ export function readPendingReleaseNotes(): PendingReleaseNotes | null {
   }
 }
 
-export function savePendingReleaseNotes(version: string, notes: string | null): void {
+export function savePendingReleaseNotes(
+  version: string,
+  notes: string | null,
+  source: ReleaseNotesSource = notes ? 'github' : 'fallback'
+): void {
   const payload: PendingReleaseNotes = {
     version,
     notes,
-    source: notes ? 'github' : 'fallback',
+    source,
     cachedAt: new Date().toISOString()
   }
   setSetting(RELEASE_NOTES_PENDING_KEY, JSON.stringify(payload))
@@ -105,7 +111,11 @@ export function evaluateStartupReleaseNotes(): ReleaseNotesPayload | null {
 
   if (pending && pending.version === currentVersion) {
     if (pending.notes?.trim()) {
-      return { version: currentVersion, notes: pending.notes, source: 'github' }
+      return {
+        version: currentVersion,
+        notes: pending.notes,
+        source: pending.source === 'cloud' ? 'cloud' : 'github'
+      }
     }
     return { version: currentVersion, notes: DEFAULT_RELEASE_NOTES, source: 'fallback' }
   }

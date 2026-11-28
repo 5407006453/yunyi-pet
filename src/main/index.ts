@@ -174,7 +174,12 @@ if (!gotLock) {
     }
 
     // 自动更新：启动 4 秒后静默检查；断网/GitHub 失败只记日志，不影响主功能。
-    initAutoUpdater()
+    initAutoUpdater({
+      getPetWindowVisible: () => {
+        const win = getPetWindow()
+        return Boolean(win && !win.isDestroyed() && win.isVisible())
+      }
+    })
     setTimeout(() => {
       void checkForUpdatesManual().catch((error) => {
         console.error('[updater] startup check failed:', error)
@@ -196,6 +201,11 @@ if (!gotLock) {
       onShow: () => showPetWindow(),
       onOpen: () => openSettingsWindow(),
       onReport: () => openReportWindow(),
+      onCheckUpdate: () => {
+        void checkForUpdatesManual().catch((error) => {
+          console.error('[updater] tray check failed:', error)
+        })
+      },
       onQuit: () => {
         app.isQuitting = true
         app.quit()

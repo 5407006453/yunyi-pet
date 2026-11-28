@@ -15,7 +15,8 @@ import {
   DEFAULT_RELEASE_NOTES,
   compareVersions,
   formatReleaseNotesForDisplay,
-  normalizeReleaseNotes
+  normalizeReleaseNotes,
+  parseCloudUpdateNotes
 } from '../src/shared/releaseNotes.ts'
 
 function check(name, actual, expected) {
@@ -34,6 +35,24 @@ check('数组字符串 Release Notes 合并', normalizeReleaseNotes(['修复 A',
 check('数组对象 Release Notes 读取 note', normalizeReleaseNotes([{ note: '修复 A' }, { note: '修复 B' }]), '修复 A\n修复 B')
 check('空 Release Notes 返回 null', normalizeReleaseNotes('   '), null)
 check('null Release Notes 返回 null', normalizeReleaseNotes(null), null)
+
+check(
+  '云端 update-notes.json 版本映射读取字符串',
+  parseCloudUpdateNotes({ latest: '0.3.5-beta', notes: { '0.3.5-beta': '云端日志' } }, '0.3.5-beta'),
+  '云端日志'
+)
+check(
+  '云端 update-notes.json 兼容 v 前缀键',
+  parseCloudUpdateNotes({ notes: { 'v0.3.5-beta': ['第一条', '第二条'] } }, '0.3.5-beta'),
+  '第一条\n第二条'
+)
+check(
+  '云端 update-notes.json 兼容单版本结构',
+  parseCloudUpdateNotes({ version: 'v0.3.5-beta', notes: '单版本日志' }, '0.3.5-beta'),
+  '单版本日志'
+)
+check('云端 update-notes.json 版本不匹配返回 null', parseCloudUpdateNotes({ version: '0.3.4-beta', notes: '旧日志' }, '0.3.5-beta'), null)
+check('云端 update-notes.json 非法输入返回 null', parseCloudUpdateNotes(null, '0.3.5-beta'), null)
 
 const markdown = `## 本次更新
 - 修复 **ESC** 关闭问题
