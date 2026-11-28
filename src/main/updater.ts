@@ -17,11 +17,22 @@ function sendStatus(status: UpdateStatus): void {
   }
 }
 
+function pickDialogParent(): BrowserWindow | null {
+  const focused = BrowserWindow.getFocusedWindow()
+  if (focused && !focused.isDestroyed() && focused.isVisible()) {
+    return focused
+  }
+
+  return (
+    BrowserWindow.getAllWindows().find(
+      (win) => !win.isDestroyed() && win.isVisible() && !win.isMinimized()
+    ) ?? null
+  )
+}
+
 async function promptInstall(info: UpdateInfo): Promise<void> {
-  const parent =
-    BrowserWindow.getFocusedWindow() ??
-    BrowserWindow.getAllWindows().find((win) => !win.isDestroyed()) ??
-    null
+  const parent = pickDialogParent()
+  const wasAlwaysOnTop = parent?.isAlwaysOnTop() ?? false
 
   const options = {
     type: 'info' as const,
@@ -35,12 +46,24 @@ async function promptInstall(info: UpdateInfo): Promise<void> {
     noLink: true
   }
 
-  const result = parent
-    ? await dialog.showMessageBox(parent, options)
-    : await dialog.showMessageBox(options)
+  if (parent) {
+    if (parent.isMinimized()) parent.restore()
+    parent.setAlwaysOnTop(true)
+    parent.focus()
+  }
 
-  if (result.response === 0) {
-    autoUpdater.quitAndInstall(false, true)
+  try {
+    const result = parent
+      ? await dialog.showMessageBox(parent, options)
+      : await dialog.showMessageBox(options)
+
+    if (result.response === 0) {
+      autoUpdater.quitAndInstall(false, true)
+    }
+  } finally {
+    if (parent && !parent.isDestroyed()) {
+      parent.setAlwaysOnTop(wasAlwaysOnTop)
+    }
   }
 }
 

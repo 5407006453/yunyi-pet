@@ -5510,3 +5510,110 @@ body[data-view='report'] {
   outline: 2px solid #7cc7ff;
   outline-offset: 2px;
 }
+
+/* 0.3.3-beta 桌宠小窗更新卡片：固定在 320×340 视口内，避免右侧/下方被裁剪 */
+.updateNotifier {
+  position: fixed;
+  right: 10px;
+  bottom: 10px;
+  width: min(300px, calc(100vw - 20px));
+  max-height: calc(100vh - 20px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 27, 32, 0.97);
+  border: 1px solid rgba(126, 211, 190, 0.35);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  color: #e8f4f1;
+  font-size: 12px;
+  line-height: 1.45;
+  z-index: 99999;
+  pointer-events: auto;
+}
+
+.updateNotifierTitle {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.updateNotifierDesc {
+  margin: 0 0 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  opacity: 0.82;
+}
+
+.updateNotifierTrack {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin: 0 0 6px;
+}
+
+.updateNotifierFill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #5fd0b4, #7cc7ff);
+}
+
+.updateNotifierMeta {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  opacity: 0.72;
+  overflow-wrap: anywhere;
+}
+
+.updateNotifierActions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.updateNotifierBtn {
+  min-height: 28px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.updateNotifierBtnPrimary {
+  background: #5fd0b4;
+  color: #08201b;
+}
+
+.updateNotifierBtnPrimary:hover {
+  filter: brightness(1.06);
+}
+
+.updateNotifierBtnGhost {
+  background: transparent;
+  color: #9fb8b2;
+}
+
+.updateNotifierBtnGhost:hover {
+  color: #e8f4f1;
+}
+
+.updateNotifierBtn:focus-visible {
+  outline: 2px solid #7cc7ff;
+  outline-offset: 2px;
+}
+
+@media (max-width: 360px) {
+  .updateNotifier {
+    right: 8px;
+    bottom: 8px;
+    width: min(300px, calc(100vw - 16px));
+    padding: 9px 10px;
+  }
+}

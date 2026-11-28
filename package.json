@@ -1,6 +1,6 @@
 {
   "name": "yunyi-pet",
-  "version": "0.3.2-beta",
+  "version": "0.3.3-beta",
   "private": true,
   "description": "云驿灵宠 · 梦幻云驿阁桌面助手（P0-D1 骨架）",
   "main": "out/main/index.js",
@@ -59,11 +59,9 @@
     },
     "publish": [
       {
-        "provider": "github",
-        "owner": "5407006453",
-        "repo": "yunyi-pet",
-        "releaseType": "prerelease",
-        "private": false
+        "provider": "generic",
+        "url": "https://yunyi-pet-update.oss-cn-shenzhen.aliyuncs.com",
+        "channel": "latest"
       }
     ],
     "files": [
