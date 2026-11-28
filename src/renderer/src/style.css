@@ -5617,3 +5617,81 @@ body[data-view='report'] {
     padding: 9px 10px;
   }
 }
+
+.updateNotifierVoice {
+  margin-top: 6px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: #b9d8d0;
+}
+
+.updateNotifierError {
+  margin-top: 6px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: #ffb4b4;
+}
+
+.updateNotifierBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.updateInstallOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(4, 10, 12, 0.74);
+  backdrop-filter: blur(2px);
+  pointer-events: auto;
+}
+
+.updateInstallPanel {
+  width: min(260px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 16px 14px;
+  border-radius: 14px;
+  background: rgba(15, 27, 32, 0.98);
+  border: 1px solid rgba(126, 211, 190, 0.35);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+  color: #e8f4f1;
+  text-align: center;
+}
+
+.updateInstallSpinner {
+  width: 28px;
+  height: 28px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  border: 3px solid rgba(126, 211, 190, 0.22);
+  border-top-color: #5fd0b4;
+  animation: updateInstallSpin 0.85s linear infinite;
+}
+
+.updateInstallTitle {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.updateInstallDesc {
+  font-size: 11px;
+  line-height: 1.5;
+  opacity: 0.82;
+}
+
+@keyframes updateInstallSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .updateInstallSpinner {
+    animation: none;
+  }
+}

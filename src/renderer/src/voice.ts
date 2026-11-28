@@ -204,6 +204,32 @@ export function playVoice(key: VoiceKey, enabled: boolean, volume: number): bool
   return playUrl(resolveKeyUrl(key), volume)
 }
 
+/**
+ * 更新流程专用语音：只播放精确命名的音频，缺失时返回 false，
+ * 不回退到 remind_generic，避免更新节点播错台词。
+ *
+ * 建议音频：MP3（16–44.1kHz、单/双声道、1–3 秒、≤200KB）；
+ * 也支持 OGG/WAV，放入 src/renderer/src/assets/voice/ 后由 import.meta.glob 自动登记。
+ */
+export const UPDATE_VOICE_CLIPS = {
+  available: 'update_available',
+  ready: 'update_ready'
+} as const
+
+export type UpdateVoiceKind = keyof typeof UPDATE_VOICE_CLIPS
+
+export function playUpdateVoice(
+  kind: UpdateVoiceKind,
+  enabled: boolean,
+  volume: number
+): boolean {
+  if (!enabled) return false
+  const name = UPDATE_VOICE_CLIPS[kind]
+  const url = CLIP_URLS[name]
+  if (!url) return false
+  return playUrl(url, volume)
+}
+
 /** 表情／心情 id → 语音 key（新四态：cold/thinking/ok/warn，投到最接近的老台词） */
 export function voiceForExpression(id: string): VoiceKey {
   switch (id) {

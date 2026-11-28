@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { ProgressInfo, UpdateInfo } from 'electron-updater'
 import type { UpdateCheckResult, UpdateStatus } from '../shared/updates'
@@ -8,6 +8,7 @@ import { savePendingReleaseNotes } from './releaseNotesStore'
 let initialized = false
 let checkPromise: Promise<UpdateCheckResult> | null = null
 let downloadedInfo: UpdateInfo | null = null
+let installRequested = false
 
 function sendStatus(status: UpdateStatus): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -17,55 +18,7 @@ function sendStatus(status: UpdateStatus): void {
   }
 }
 
-function pickDialogParent(): BrowserWindow | null {
-  const focused = BrowserWindow.getFocusedWindow()
-  if (focused && !focused.isDestroyed() && focused.isVisible()) {
-    return focused
-  }
-
-  return (
-    BrowserWindow.getAllWindows().find(
-      (win) => !win.isDestroyed() && win.isVisible() && !win.isMinimized()
-    ) ?? null
-  )
-}
-
-async function promptInstall(info: UpdateInfo): Promise<void> {
-  const parent = pickDialogParent()
-  const wasAlwaysOnTop = parent?.isAlwaysOnTop() ?? false
-
-  const options = {
-    type: 'info' as const,
-    title: '新版本已就绪',
-    message: `云驿灵宠 ${info.version} 已下载完成`,
-    detail:
-      '点击“确定重启”后会关闭当前应用并完成安装；选择“稍后”可稍后在设置页手动安装。',
-    buttons: ['确定重启', '稍后'],
-    defaultId: 0,
-    cancelId: 1,
-    noLink: true
-  }
-
-  if (parent) {
-    if (parent.isMinimized()) parent.restore()
-    parent.setAlwaysOnTop(true)
-    parent.focus()
-  }
-
-  try {
-    const result = parent
-      ? await dialog.showMessageBox(parent, options)
-      : await dialog.showMessageBox(options)
-
-    if (result.response === 0) {
-      autoUpdater.quitAndInstall(false, true)
-    }
-  } finally {
-    if (parent && !parent.isDestroyed()) {
-      parent.setAlwaysOnTop(wasAlwaysOnTop)
-    }
-  }
-}
+// 0.3.4-beta：下载完成后不再弹原生对话框，唯一交互入口是渲染层 UpdateNotifier 卡片。
 
 export function initAutoUpdater(): void {
   if (initialized) return
@@ -135,14 +88,15 @@ export function initAutoUpdater(): void {
 
     autoUpdater.on('update-downloaded', (info) => {
       downloadedInfo = info
+      installRequested = false
       try {
         savePendingReleaseNotes(info.version, normalizeReleaseNotes(info.releaseNotes))
       } catch (error) {
         // 缓存失败不能阻断重启安装；新版本启动时会走通用兜底文案。
         console.error('[updater] save release notes failed:', error)
       }
+      // 只广播一次 downloaded 状态；渲染层负责唯一卡片和语音，主进程不再弹原生框。
       sendStatus({ phase: 'downloaded', version: info.version })
-      void promptInstall(info)
     })
 
     autoUpdater.on('error', (error: Error) => {
@@ -157,11 +111,26 @@ export function initAutoUpdater(): void {
     ipcMain.handle('update:check', () => checkForUpdatesManual())
 
     ipcMain.handle('update:install', () => {
+      if (installRequested) {
+        return { ok: true, reason: 'install-already-requested' }
+      }
       if (!downloadedInfo) {
         return { ok: false, reason: 'no-downloaded-update' }
       }
-      autoUpdater.quitAndInstall(false, true)
-      return { ok: true }
+
+      installRequested = true
+      try {
+        // isSilent=true：不显示 NSIS 向导；isForceRunAfter=true：安装完成后自动启动应用。
+        autoUpdater.quitAndInstall(true, true)
+        return { ok: true }
+      } catch (error) {
+        installRequested = false
+        console.error('[updater] quitAndInstall failed:', error)
+        return {
+          ok: false,
+          reason: error instanceof Error ? error.message : String(error)
+        }
+      }
     })
   } catch (error) {
     console.error('[updater] init failed:', error)
