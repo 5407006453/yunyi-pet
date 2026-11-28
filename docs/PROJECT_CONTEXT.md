@@ -355,7 +355,8 @@ PRIMARY KEY (server_type, item_key)
 - **五开压力测试：已完成 30 分钟（0.3.0-beta）**：180 个采样点、OCR 603 次、0 错误/0 重启；Electron 私有内存 457.8MB → 500.6MB，斜率 0.475MB/min，结论为无持续内存泄漏；未接入游戏 FPS/帧时间遥测。
 - **战报分享关闭热修：已落地（0.3.0-beta）**：战报导出写入剪贴板前标记为应用自身图片，剪贴板 OCR 不再把战报 PNG 误判为游戏截图并自动弹出速记窗；战报新增 `Esc` 关闭，窗口复用/关闭生命周期同步加固。外部剪贴板图片 OCR 通道保持可用。
 - **首启引导点击死路热修：已落地（0.3.0-beta）**：第 3 步点击只读热键输入框后可通过取消按钮、失焦或“跳过热键测试”恢复；跳过记录为 `hotkey.registered=false、skipped=true`，正常真实按键成功路径仍记录 `registered=true、skipped=false`。
-- **未做/暂不做**：收费到期拦截（本批明确不做，所有功能保持免费）、区服名 `server_name`、`opening_balances_by_role.server_type`、立绘去特征化定稿、代码签名、自动更新、干净机器安装验收、游戏内 FPS 遥测。
+- **自动更新与 GitHub Releases：已集成并发布（0.3.1-beta）**：`electron-updater@6.8.11` 已接入启动静默检查、后台下载、进度提示、下载完成对话框与 `quitAndInstall()`；`v0.3.1-beta` Pre-release 已发布。`0.3.1-beta` 是最后一次手动安装基线，首次真实 `0.3.1 → 0.3.2` 增量更新待下一版验证。
+- **未做/暂不做**：收费到期拦截（本批明确不做，所有功能保持免费）、区服名 `server_name`、`opening_balances_by_role.server_type`、立绘去特征化定稿、Windows 代码签名、干净机器安装验收、游戏内 FPS 遥测；GitHub 国内下载速度待内测反馈后再决定是否切换国内分发源。
 
 ---
 
@@ -385,6 +386,8 @@ PRIMARY KEY (server_type, item_key)
 | 2026-11-28 | **官网域名热修（0.3.0-beta 重建）**：内测发现首启引导打开错误域名 `myzsq.net`，已将 `src/main/ipc.ts` 的 `onboarding:open-web` 与 `OnboardingView.tsx` 失败提示统一改为 `myzxqy.net`；`typecheck`/`build` 通过，构建产物断言无旧域名，重建包 SHA256 `7CE98D7383D2C0ACB0D58A7B0671B03735763D13F3FCA1291BFB6D77815F660D`，旧包哈希 `4CB497ACC284BA7C18F18FF40980EB0DBC158C70CA363E7145BCF93487494C37` 作废 |
 | 2026-11-28 | **战报关闭热修（0.3.0-beta 重建）**：内测反馈“分享战报后无法关闭”。复现确认根因是战报“存成图片”写入剪贴板后被剪贴板 OCR 当成游戏截图，自动唤起速记窗并遮挡/抢占战报焦点。`clipboardOcr.ts` 新增应用自身图片指纹忽略，`ipc.ts` 在战报写剪贴板前标记；`ReportView.tsx` 增加 Esc 关闭，`reportWindow.ts` 加固置顶与异步关闭生命周期。CDP/Win32 回归：导出后速记窗不再弹出，`×`/Esc/底部按钮均可关闭，外部剪贴板图片仍触发 OCR；`test:unit` 全量通过。战报热修包 SHA256 `6D23DDF61B5CFAD5ABF0D57A66E69EE90B8626A2387305005520E872ED66819E`，随后被引导点击死路热修包替代；证据见 `docs/证据_战报关闭Bug_2026-11-28/` |
 | 2026-11-28 | **首启引导点击死路热修（0.3.0-beta 重建）**：内测反馈第 3 步鼠标单击热键输入框后无法跳过引导且无法删除提示文案。根因是只读输入框聚焦即进入录制态、缺少失焦退出和录制态取消，且完成按钮强制热键实测通过。`OnboardingView.tsx` 新增失焦退出、录制态取消和“跳过热键测试”入口；`shared/onboarding.ts` 增加 `skipped`，`ipc.ts` 完成前清理一次性测试热键并持久化跳过状态，`onboarding.ts` 落盘 `hotkey.skipped`。隔离 userData CDP 回归：取消录制/失焦退出/跳过关闭均通过，跳过落盘 `registered=false,skipped=true`；`Ctrl+Alt+T` 真实按键成功路径落盘 `registered=true,skipped=false`。`typecheck`/`build`/`test:unit`/asar 断言通过；当前包 SHA256 `C1529B7EA2F51E0AC6BDBC0E9170589876C3AF2462E04582630508E9447AE5FF`；证据见 `docs/证据_引导点击死路_2026-11-28/` |
+
+| 2026-11-28 | **electron-updater 与 GitHub Releases（0.3.1-beta）**：新增 `src/shared/updates.ts`、`src/main/updater.ts`、`src/renderer/src/UpdateNotifier.tsx`，接入静默检查、自动下载、进度、完成对话框与重启安装；GitHub owner/repo 为 `5407006453/yunyi-pet`，Pre-release 已发布。0.3.1 同时包含快速记账 ESC 修复；详见 `docs/11_更新日志_0.3.1-beta_electron-updater_2026-11-28.md` 与 `docs/12_下次发版SOP_傻瓜式_2026-11-28.md` |
 
 ### 10.1 快记窗拖动实现口径
 

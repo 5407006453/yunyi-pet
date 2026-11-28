@@ -2,8 +2,8 @@
 
 - 日期：2026-11-28
 - 端：Windows 桌宠「云驿灵宠」
-- 源码版本：`0.3.0-beta` 源码线
-- 安装包状态：**源码已修复并验证；尚未重建 NSIS 安装包**。当前 `dist/YunyiPet-Setup-0.3.0-beta.exe` 的 SHA256 仍为 `C1529B7EA2F51E0AC6BDBC0E9170589876C3AF2462E04582630508E9447AE5FF`，不包含本次 ESC 修复。
+- 源码版本：`0.3.1-beta` 源码线
+- 安装包状态：**已随 `0.3.1-beta` 安装包发布**。`dist/YunyiPet-Setup-0.3.1-beta.exe` 的 SHA256 为 `3C0DC48B03FBB43ED15D6FF5C2A0B4979BB6F46A315D0DF4FF6765579D0B384A`，并已作为 GitHub Release `v0.3.1-beta` 附件上传。
 
 ## 1. 根因
 
@@ -52,11 +52,9 @@ node .\tmp\cdp-quick-esc-regression.cjs
 - `02-soft-card-reopened.png`：软收起后通过待确认气泡重新打开。
 - `cdp-quick-esc-regression.cjs`：隔离实例 CDP 回归脚本。
 
-## 5. 后续出包注意
+## 5. 出包与发布状态
 
-重建安装包后必须：
-
-1. 重新计算 `YunyiPet-Setup-0.3.0-beta.exe` 的 SHA256。
-2. 在干净机器或独立 userData 中复验 ESC 四种路径。
-3. 更新 `docs/10_更新日志_0.3.0-beta_首启引导_诊断容错_五开压测_2026-11-28.md`、根 `CHANGELOG.md`、项目总览更新日志和本证据 README。
-4. 代码与文档未由助手 Commit/Push。
+1. ESC 修复已随 `0.3.1-beta` 打包，安装包 SHA256 为 `3C0DC48B03FBB43ED15D6FF5C2A0B4979BB6F46A315D0DF4FF6765579D0B384A`。
+2. `v0.3.1-beta` GitHub Pre-release 已发布，附件包含 exe、blockmap 与 `latest.yml`。
+3. 后续若修改 ESC 行为，应在新版本中重新执行隔离 userData/CDP 回归，并在干净机器或独立 userData 中复验四种路径。
+4. 本证据 README 的收尾状态由助手本地更新；代码与文档的 Commit/Push 仍需用户明确确认后执行。
