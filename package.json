@@ -1,0 +1,116 @@
+{
+  "name": "yunyi-pet",
+  "version": "0.3.1-beta",
+  "private": true,
+  "description": "云驿灵宠 · 梦幻云驿阁桌面助手（P0-D1 骨架）",
+  "main": "out/main/index.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/5407006453/yunyi-pet.git"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "pack:win": "electron-vite build && electron-builder --win nsis --publish never",
+    "pack:win:publish": "electron-vite build && electron-builder --win nsis --publish always",
+    "icons": "node scripts/make-icons.mjs",
+    "pet": "node scripts/make-pet.mjs",
+    "test:unit": "node scripts/parse-fixtures.mjs && node scripts/test-inventory-guard.mjs && node scripts/test-itemkey.mjs && node scripts/test-ocr-item.mjs && node scripts/test-web-mapper.mjs && node scripts/test-outbox-policy.mjs && node scripts/test-send-switch.mjs && node scripts/test-ocr-broadcast.mjs && node scripts/test-occurred-at.mjs && node scripts/test-roles.mjs && node scripts/test-account.mjs && node scripts/test-server-e2e.mjs",
+    "test:itemkey": "node scripts/test-itemkey.mjs",
+    "test:outbox": "node scripts/test-outbox-policy.mjs",
+    "test:inventory": "node scripts/test-inventory-guard.mjs",
+    "test:e2e": "node scripts/test-server-e2e.mjs",
+    "test:web-mapper": "node scripts/test-web-mapper.mjs",
+    "test:real-sync": "node scripts/test-real-sync.mjs",
+    "preview:web-sync": "node scripts/web-sync-preview.mjs",
+    "test:web-sync": "node scripts/web-sync-preview.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
+    "@tesseract.js-data/chi_sim": "^1.0.0",
+    "electron-updater": "^6.8.11",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.5",
+    "sql.js": "^1.17.0",
+    "tesseract.js": "^7.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/sql.js": "^1.16.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8"
+  },
+  "build": {
+    "appId": "net.myzxqy.yunyi.pet",
+    "productName": "云驿灵宠",
+    "artifactName": "YunyiPet-Setup-${version}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "5407006453",
+        "repo": "yunyi-pet",
+        "releaseType": "prerelease",
+        "private": false
+      }
+    ],
+    "files": [
+      "out/**/*",
+      "package.json",
+      "resources/pet-mask.png",
+      "resources/pet-mask-otter.png",
+      "resources/icon.png",
+      "resources/tray.ico",
+      "!docs/**/*",
+      "!scripts/**/*",
+      "!.cache/**/*",
+      "!.env*",
+      "!**/*.env",
+      "!staging.env",
+      "!**/*.log",
+      "!**/*.md"
+    ],
+    "extraResources": [
+      {
+        "from": "node_modules/sql.js/dist/sql-wasm.wasm",
+        "to": "sql-wasm.wasm"
+      },
+      {
+        "from": ".env.staging",
+        "to": "staging.env"
+      }
+    ],
+    "electronDist": "node_modules/electron/dist",
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/tesseract.js/**",
+      "node_modules/tesseract.js-core/**",
+      "node_modules/@tesseract.js-data/**"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "云驿灵宠"
+    }
+  }
+}

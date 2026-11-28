@@ -1,0 +1,43 @@
+{
+  "beforeFocus": {
+    "inputValue": "Ctrl+Alt+M",
+    "readOnly": true,
+    "inputClassName": "ob-input  ",
+    "cancelText": "取消",
+    "cancelDisabled": true,
+    "completeDisabled": true,
+    "skipExists": false,
+    "message": "点击“开始测试”后按下组合键。"
+  },
+  "afterFocus": {
+    "inputValue": "按下你想用的组合键，例如 Ctrl+Alt+M",
+    "readOnly": true,
+    "inputClassName": "ob-input recording ",
+    "cancelText": "取消",
+    "cancelDisabled": true,
+    "completeDisabled": true,
+    "skipExists": false,
+    "message": "按下你想用的组合键，例如 Ctrl+Alt+M"
+  },
+  "afterBlur": {
+    "inputValue": "按下你想用的组合键，例如 Ctrl+Alt+M",
+    "readOnly": true,
+    "inputClassName": "ob-input recording ",
+    "cancelText": "取消",
+    "cancelDisabled": true,
+    "completeDisabled": true,
+    "skipExists": false,
+    "message": "按下你想用的组合键，例如 Ctrl+Alt+M"
+  },
+  "afterCancelClick": {
+    "inputValue": "按下你想用的组合键，例如 Ctrl+Alt+M",
+    "readOnly": true,
+    "inputClassName": "ob-input recording ",
+    "cancelText": "取消",
+    "cancelDisabled": true,
+    "completeDisabled": true,
+    "skipExists": false,
+    "message": "按下你想用的组合键，例如 Ctrl+Alt+M"
+  },
+  "completeClick": false
+}

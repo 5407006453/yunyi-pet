@@ -1,0 +1,209 @@
+{
+  "xiaoyi": {
+    "rows": [
+      {
+        "skin": "xiaoyi",
+        "hit": false,
+        "expect": true,
+        "ay": 150,
+        "snap": "left",
+        "ok": false,
+        "exp": "false",
+        "label": "(132,150)",
+        "sx": 56,
+        "sy": 841,
+        "ax": 132
+      },
+      {
+        "skin": "xiaoyi",
+        "hit": false,
+        "expect": true,
+        "ay": 60,
+        "snap": "left",
+        "ok": false,
+        "exp": "true",
+        "label": "(132,60)",
+        "sx": 160,
+        "sy": 742,
+        "ax": 132
+      },
+      {
+        "skin": "xiaoyi",
+        "hit": false,
+        "expect": true,
+        "ay": 250,
+        "snap": "left",
+        "ok": false,
+        "exp": "false",
+        "label": "(132,250)",
+        "sx": 15,
+        "sy": 933,
+        "ax": 132
+      },
+      {
+        "skin": "xiaoyi",
+        "hit": false,
+        "expect": false,
+        "ay": 130,
+        "snap": "left",
+        "ok": true,
+        "exp": "true",
+        "label": "(40,130)",
+        "sx": 68,
+        "sy": 812,
+        "ax": 40
+      },
+      {
+        "skin": "xiaoyi",
+        "hit": false,
+        "expect": false,
+        "ay": 130,
+        "snap": "left",
+        "ok": true,
+        "exp": "true",
+        "label": "(225,130)",
+        "sx": 253,
+        "sy": 812,
+        "ax": 225
+      },
+      {
+        "skin": "xiaoyi",
+        "hit": false,
+        "expect": true,
+        "ay": 40,
+        "snap": "left",
+        "ok": false,
+        "exp": "false",
+        "label": "(70,40)",
+        "sx": 44,
+        "sy": 715,
+        "ax": 70
+      },
+      {
+        "skin": "xiaoyi",
+        "hit": false,
+        "expect": true,
+        "ay": 210,
+        "snap": "left",
+        "ok": false,
+        "exp": "true",
+        "label": "(132,210)",
+        "sx": 158,
+        "sy": 892,
+        "ax": 132
+      },
+      {
+        "skin": "xiaoyi",
+        "hit": false,
+        "expect": true,
+        "ay": 244,
+        "snap": "left",
+        "ok": false,
+        "exp": "false",
+        "label": "(244,244)",
+        "sx": 120,
+        "sy": 973,
+        "ax": 244
+      }
+    ],
+    "skin": "xiaoyi",
+    "bad": 6
+  },
+  "otter": {
+    "rows": [
+      {
+        "skin": "otter",
+        "hit": false,
+        "expect": true,
+        "ay": 150,
+        "snap": "left",
+        "ok": false,
+        "exp": "false",
+        "label": "(132,150)",
+        "sx": 56,
+        "sy": 841,
+        "ax": 132
+      },
+      {
+        "skin": "otter",
+        "hit": true,
+        "expect": true,
+        "ay": 60,
+        "snap": "left",
+        "ok": true,
+        "exp": "true",
+        "label": "(132,60)",
+        "sx": 159,
+        "sy": 742,
+        "ax": 132
+      },
+      {
+        "skin": "otter",
+        "hit": false,
+        "expect": false,
+        "ay": 250,
+        "snap": "left",
+        "ok": true,
+        "exp": "true",
+        "label": "(132,250)",
+        "sx": 160,
+        "sy": 932,
+        "ax": 132
+      },
+      {
+        "skin": "otter",
+        "hit": false,
+        "expect": false,
+        "ay": 130,
+        "snap": "left",
+        "ok": true,
+        "exp": "false",
+        "label": "(225,130)",
+        "sx": 149,
+        "sy": 861,
+        "ax": 225
+      },
+      {
+        "skin": "otter",
+        "hit": false,
+        "expect": true,
+        "ay": 40,
+        "snap": "left",
+        "ok": false,
+        "exp": "false",
+        "label": "(70,40)",
+        "sx": 44,
+        "sy": 715,
+        "ax": 70
+      },
+      {
+        "skin": "otter",
+        "hit": false,
+        "expect": true,
+        "ay": 210,
+        "snap": "left",
+        "ok": false,
+        "exp": "true",
+        "label": "(132,210)",
+        "sx": 158,
+        "sy": 892,
+        "ax": 132
+      },
+      {
+        "skin": "otter",
+        "hit": false,
+        "expect": false,
+        "ay": 244,
+        "snap": "left",
+        "ok": true,
+        "exp": "false",
+        "label": "(244,244)",
+        "sx": 120,
+        "sy": 973,
+        "ax": 244
+      }
+    ],
+    "skin": "otter",
+    "bad": 3
+  }
+}

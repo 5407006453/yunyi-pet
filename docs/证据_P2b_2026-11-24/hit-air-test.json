@@ -1,0 +1,182 @@
+[
+  {
+    "skin": "xiaoyi",
+    "tag": "BODY",
+    "art": "(132,150)",
+    "solid": true,
+    "screen": "56,841",
+    "hit": true,
+    "expandedAfter": "true",
+    "ignore": false
+  },
+  {
+    "skin": "xiaoyi",
+    "tag": "BODY",
+    "art": "(132,60)",
+    "solid": true,
+    "screen": "93,759",
+    "hit": false,
+    "expandedAfter": "true",
+    "ignore": true
+  },
+  {
+    "skin": "xiaoyi",
+    "tag": "BODY",
+    "art": "(132,250)",
+    "solid": true,
+    "screen": "15,933",
+    "hit": true,
+    "expandedAfter": "true",
+    "ignore": false
+  },
+  {
+    "skin": "xiaoyi",
+    "tag": "SKIP",
+    "art": "(40,130)",
+    "solid": false,
+    "screen": "-20,785",
+    "hit": null,
+    "expandedAfter": "-",
+    "ignore": null
+  },
+  {
+    "skin": "xiaoyi",
+    "tag": "AIR ",
+    "art": "(225,130)",
+    "solid": false,
+    "screen": "149,861",
+    "hit": false,
+    "expandedAfter": "false",
+    "ignore": true
+  },
+  {
+    "skin": "xiaoyi",
+    "tag": "BODY",
+    "art": "(70,40)",
+    "solid": true,
+    "screen": "44,715",
+    "hit": true,
+    "expandedAfter": "true",
+    "ignore": false
+  },
+  {
+    "skin": "xiaoyi",
+    "tag": "BODY",
+    "art": "(132,210)",
+    "solid": true,
+    "screen": "32,896",
+    "hit": true,
+    "expandedAfter": "true",
+    "ignore": false
+  },
+  {
+    "skin": "xiaoyi",
+    "tag": "AIR ",
+    "art": "(20,20)",
+    "solid": false,
+    "screen": "7,677",
+    "hit": false,
+    "expandedAfter": "false",
+    "ignore": true
+  },
+  {
+    "skin": "xiaoyi",
+    "tag": "BODY",
+    "art": "(244,244)",
+    "solid": true,
+    "screen": "120,973",
+    "hit": true,
+    "expandedAfter": "true",
+    "ignore": false
+  },
+  {
+    "skin": "otter",
+    "tag": "BODY",
+    "art": "(132,150)",
+    "solid": true,
+    "screen": "56,841",
+    "hit": false,
+    "expandedAfter": "true",
+    "ignore": true
+  },
+  {
+    "skin": "otter",
+    "tag": "BODY",
+    "art": "(132,60)",
+    "solid": true,
+    "screen": "93,759",
+    "hit": true,
+    "expandedAfter": "true",
+    "ignore": false
+  },
+  {
+    "skin": "otter",
+    "tag": "AIR ",
+    "art": "(132,250)",
+    "solid": false,
+    "screen": "15,933",
+    "hit": false,
+    "expandedAfter": "false",
+    "ignore": true
+  },
+  {
+    "skin": "otter",
+    "tag": "SKIP",
+    "art": "(40,130)",
+    "solid": false,
+    "screen": "-20,785",
+    "hit": null,
+    "expandedAfter": "-",
+    "ignore": null
+  },
+  {
+    "skin": "otter",
+    "tag": "AIR ",
+    "art": "(225,130)",
+    "solid": false,
+    "screen": "149,861",
+    "hit": false,
+    "expandedAfter": "false",
+    "ignore": true
+  },
+  {
+    "skin": "otter",
+    "tag": "BODY",
+    "art": "(70,40)",
+    "solid": true,
+    "screen": "44,715",
+    "hit": false,
+    "expandedAfter": "true",
+    "ignore": true
+  },
+  {
+    "skin": "otter",
+    "tag": "BODY",
+    "art": "(132,210)",
+    "solid": true,
+    "screen": "32,896",
+    "hit": true,
+    "expandedAfter": "true",
+    "ignore": false
+  },
+  {
+    "skin": "otter",
+    "tag": "AIR ",
+    "art": "(20,20)",
+    "solid": false,
+    "screen": "7,677",
+    "hit": false,
+    "expandedAfter": "false",
+    "ignore": true
+  },
+  {
+    "skin": "otter",
+    "tag": "AIR ",
+    "art": "(244,244)",
+    "solid": false,
+    "screen": "120,973",
+    "hit": false,
+    "expandedAfter": "false",
+    "ignore": true
+  }
+]

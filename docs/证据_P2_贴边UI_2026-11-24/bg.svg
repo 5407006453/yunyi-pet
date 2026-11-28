@@ -1,0 +1,10 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='2560' height='1400'>
+<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>
+<stop offset='0' stop-color='#16222e'/><stop offset='0.5' stop-color='#1d3040'/><stop offset='1' stop-color='#12202a'/>
+</linearGradient></defs>
+<rect width='2560' height='1400' fill='url(#g)'/>
+<g fill='rgba(120,200,220,0.08)' font-family='sans-serif' font-size='40'>
+<text x='60' y='90'>模拟游戏视野背景（中心区域应保持干净）</text>
+</g>
+<g fill='rgba(120,200,220,0.05)'><circle cx='300' cy='500' r='120'/><circle cx='660' cy='760' r='120'/><circle cx='1020' cy='500' r='120'/><circle cx='1380' cy='760' r='120'/><circle cx='1740' cy='500' r='120'/><circle cx='2100' cy='760' r='120'/></g>
+</svg>

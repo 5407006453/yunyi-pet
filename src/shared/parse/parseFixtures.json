@@ -1,0 +1,563 @@
+{
+  "suite": "parseFixtures",
+  "cases": [
+    {
+      "name": "验收1 收130珍珠20个28万（口径待选）",
+      "input": "收 130珍珠 20个 28万",
+      "expect": {
+        "side": "buy",
+        "itemName": "130珍珠",
+        "nameKnown": true,
+        "quantity": 20,
+        "amount": 280000,
+        "priceBasis": "unknown",
+        "unitPrice": null,
+        "totalPrice": null,
+        "missing": [
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "验收1 选按单价后 28万×20=560万",
+      "input": "收 130珍珠 20个 28万 单价",
+      "expect": {
+        "side": "buy",
+        "quantity": 20,
+        "amount": 280000,
+        "priceBasis": "unit",
+        "unitPrice": 280000,
+        "totalPrice": 5600000,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "验收2 卖3个高级金柳露45万（口径+成本+费率全缺）",
+      "input": "卖 3个 高级金柳露 45万",
+      "expect": {
+        "side": "sell",
+        "itemName": "高级金柳露",
+        "nameKnown": true,
+        "quantity": 3,
+        "amount": 450000,
+        "priceBasis": "unknown",
+        "cost": null,
+        "feeRate": null,
+        "missing": [
+          "priceBasis",
+          "cost",
+          "feeRate"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "验收4 整单45万 → 总价45万 单价15万（不许再乘数量）",
+      "input": "卖 3个 高级金柳露 45万 整单",
+      "expect": {
+        "side": "sell",
+        "quantity": 3,
+        "priceBasis": "package",
+        "unitPrice": 150000,
+        "totalPrice": 450000,
+        "missing": [
+          "cost",
+          "feeRate"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "卖整单+成本+费率齐全 → 可确认",
+      "input": "卖 3个 高级金柳露 45万 整单 成本40万 手续费2%",
+      "expect": {
+        "side": "sell",
+        "quantity": 3,
+        "priceBasis": "package",
+        "totalPrice": 450000,
+        "cost": 400000,
+        "feeRate": 0.02,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "验收3 卖不存在的物品 → 品名未识别",
+      "input": "卖 3个 不存在物品 45万",
+      "expect": {
+        "side": "sell",
+        "itemName": "不存在物品",
+        "nameKnown": false,
+        "quantity": 3,
+        "amount": 450000,
+        "missing": [
+          "priceBasis",
+          "cost",
+          "feeRate"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "缺数量：绝不默认 1",
+      "input": "收 金刚石 28万",
+      "expect": {
+        "side": "buy",
+        "itemName": "金刚石",
+        "quantity": null,
+        "amount": 280000,
+        "priceBasis": "unknown",
+        "missing": [
+          "quantity",
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "缺金额",
+      "input": "收 金刚石 5个",
+      "expect": {
+        "side": "buy",
+        "quantity": 5,
+        "amount": null,
+        "missing": [
+          "amount",
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "卖缺品名（数量金额成本费率都有）",
+      "input": "卖 5个 单价28万 成本20万 费率5%",
+      "expect": {
+        "side": "sell",
+        "itemName": "",
+        "quantity": 5,
+        "amount": 280000,
+        "priceBasis": "unit",
+        "cost": 200000,
+        "feeRate": 0.05,
+        "missing": [
+          "name"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "买入单价：28万×5=140万",
+      "input": "收 金刚石 5个 单价28万",
+      "expect": {
+        "side": "buy",
+        "quantity": 5,
+        "priceBasis": "unit",
+        "unitPrice": 280000,
+        "totalPrice": 1400000,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "买入整包：28万整包 → 单价5.6万",
+      "input": "收 金刚石 5个 28万 整包",
+      "expect": {
+        "side": "buy",
+        "quantity": 5,
+        "priceBasis": "package",
+        "unitPrice": 56000,
+        "totalPrice": 280000,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "兽诀单价：45万×10=450万",
+      "input": "收 魔兽要诀 10本 单价45万",
+      "expect": {
+        "side": "buy",
+        "itemName": "魔兽要诀",
+        "quantity": 10,
+        "priceBasis": "unit",
+        "unitPrice": 450000,
+        "totalPrice": 4500000,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "兽诀整包300万 → 单价30万",
+      "input": "收 魔兽要诀 10本 整包300万",
+      "expect": {
+        "side": "buy",
+        "quantity": 10,
+        "amount": 3000000,
+        "priceBasis": "package",
+        "unitPrice": 300000,
+        "totalPrice": 3000000,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "卖兽诀：单价×数量=135万，成本费率齐全",
+      "input": "卖 魔兽要诀 3本 单价45万 成本30万 费率5%",
+      "expect": {
+        "side": "sell",
+        "quantity": 3,
+        "priceBasis": "unit",
+        "unitPrice": 450000,
+        "totalPrice": 1350000,
+        "cost": 300000,
+        "feeRate": 0.05,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "卖金刚石：手续费3%",
+      "input": "卖 金刚石 5个 单价28万 成本20万 手续费3%",
+      "expect": {
+        "side": "sell",
+        "quantity": 5,
+        "totalPrice": 1400000,
+        "cost": 200000,
+        "feeRate": 0.03,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "无空格连写也要能解析",
+      "input": "收金刚石20个单价28万",
+      "expect": {
+        "side": "buy",
+        "itemName": "金刚石",
+        "quantity": 20,
+        "priceBasis": "unit",
+        "totalPrice": 5600000,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "数字和单位分开写",
+      "input": "收 金刚石 5 个 单价 28 万",
+      "expect": {
+        "side": "buy",
+        "quantity": 5,
+        "priceBasis": "unit",
+        "unitPrice": 280000,
+        "totalPrice": 1400000,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "亿级金额 0.5亿 = 5000万",
+      "input": "收 神兜兜 1个 0.5亿",
+      "expect": {
+        "side": "buy",
+        "itemName": "神兜兜",
+        "quantity": 1,
+        "amount": 50000000,
+        "priceBasis": "unknown",
+        "missing": [
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "数量就是 1 个（显式写了才算）",
+      "input": "收 灵饰 1个 整包 50万",
+      "expect": {
+        "side": "buy",
+        "quantity": 1,
+        "priceBasis": "package",
+        "unitPrice": 500000,
+        "totalPrice": 500000,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "五千万单价（无级别剑）",
+      "input": "收 无级别剑 1把 单价5000万",
+      "expect": {
+        "side": "buy",
+        "itemName": "无级别剑",
+        "quantity": 1,
+        "priceBasis": "unit",
+        "unitPrice": 50000000,
+        "totalPrice": 50000000,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "什么都没说：类型/数量/金额全缺",
+      "input": "随便看看",
+      "expect": {
+        "side": null,
+        "itemName": "随便看看",
+        "nameKnown": false,
+        "quantity": null,
+        "amount": null,
+        "priceBasis": "unknown",
+        "missing": [
+          "side",
+          "quantity",
+          "amount",
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "金额带“元”后缀也能识别",
+      "input": "收 金刚石 5个 28万元",
+      "expect": {
+        "side": "buy",
+        "quantity": 5,
+        "amount": 280000,
+        "priceBasis": "unknown",
+        "missing": [
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "渠道与角色（不是必填，但要解析出来）",
+      "input": "收 金刚石 20个 28万 渠道:摆摊 角色:狮驼大号",
+      "expect": {
+        "side": "buy",
+        "quantity": 20,
+        "amount": 280000,
+        "channel": "摆摊",
+        "role": "狮驼大号",
+        "missing": [
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "带等级的称谓靠词典别名命中",
+      "input": "收 66级灵力66灵石 3个 单价15万",
+      "expect": {
+        "side": "buy",
+        "itemName": "66级灵石",
+        "nameKnown": true,
+        "quantity": 3,
+        "amount": 150000,
+        "priceBasis": "unit",
+        "unitPrice": 150000,
+        "totalPrice": 450000,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "脏01 装饰符号：方括号包类型词 + 星号当分隔",
+      "input": "【收】130珍珠*20个*28万",
+      "expect": {
+        "side": "buy",
+        "itemName": "130珍珠",
+        "nameKnown": true,
+        "quantity": 20,
+        "amount": 280000,
+        "priceBasis": "unknown",
+        "missing": [
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "脏02 错别字：收→牧（类型词没命中就报缺，绝不猜）",
+      "input": "牧 130珍珠 20个 28万",
+      "expect": {
+        "side": null,
+        "nameKnown": false,
+        "quantity": 20,
+        "amount": 280000,
+        "priceBasis": "unknown",
+        "missing": [
+          "side",
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "脏03 数字字母混淆：1OO珍珠 / 2O个",
+      "input": "收 1OO珍珠 2O个 28万",
+      "expect": {
+        "side": "buy",
+        "nameKnown": false,
+        "quantity": null,
+        "amount": 280000,
+        "priceBasis": "unknown",
+        "missing": [
+          "quantity",
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "脏04 全角数字 + 成串空格",
+      "input": "收    １３０珍珠   ２０个   ２８万",
+      "expect": {
+        "side": "buy",
+        "itemName": "130珍珠",
+        "nameKnown": true,
+        "quantity": 20,
+        "amount": 280000,
+        "priceBasis": "unknown",
+        "missing": [
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "脏05 全角括号包类型词 + 冒号写成本费率",
+      "input": "（卖）3个 高级金柳露 45万 整单 成本:40万 手续费:2%",
+      "expect": {
+        "side": "sell",
+        "itemName": "高级金柳露",
+        "nameKnown": true,
+        "quantity": 3,
+        "amount": 450000,
+        "priceBasis": "package",
+        "totalPrice": 450000,
+        "unitPrice": 150000,
+        "cost": 400000,
+        "feeRate": 0.02,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "脏06 全连写、一个字都不隔",
+      "input": "收130珍珠20个28万单价",
+      "expect": {
+        "side": "buy",
+        "itemName": "130珍珠",
+        "nameKnown": true,
+        "quantity": 20,
+        "amount": 280000,
+        "priceBasis": "unit",
+        "unitPrice": 280000,
+        "totalPrice": 5600000,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "脏07 数字和单位被空格拆开",
+      "input": "收 130珍珠 20 个 28 万",
+      "expect": {
+        "side": "buy",
+        "itemName": "130珍珠",
+        "nameKnown": true,
+        "quantity": 20,
+        "amount": 280000,
+        "priceBasis": "unknown",
+        "missing": [
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "脏08 句末中文句号干扰",
+      "input": "收 130珍珠 20个 28万 单价。",
+      "expect": {
+        "side": "buy",
+        "itemName": "130珍珠",
+        "nameKnown": true,
+        "quantity": 20,
+        "amount": 280000,
+        "priceBasis": "unit",
+        "unitPrice": 280000,
+        "totalPrice": 5600000,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "脏09 口语噪音词「大概」",
+      "input": "收 130珍珠 20个 28万 大概",
+      "expect": {
+        "side": "buy",
+        "itemName": "130珍珠",
+        "nameKnown": true,
+        "quantity": 20,
+        "amount": 280000,
+        "priceBasis": "unknown",
+        "missing": [
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "脏10 竖线分隔 + 尾部备注",
+      "input": "收 130珍珠 20个 28万 单价 | 备注",
+      "expect": {
+        "side": "buy",
+        "itemName": "130珍珠",
+        "nameKnown": true,
+        "quantity": 20,
+        "amount": 280000,
+        "priceBasis": "unit",
+        "unitPrice": 280000,
+        "totalPrice": 5600000,
+        "missing": [],
+        "confirmable": true
+      }
+    },
+    {
+      "name": "P2 频道前缀+发言人（剪贴板喊话）",
+      "input": "【世界】老王：收 130珍珠 20个 28万",
+      "expect": {
+        "side": "buy",
+        "itemName": "130珍珠",
+        "nameKnown": true,
+        "quantity": 20,
+        "amount": 280000,
+        "priceBasis": "unknown",
+        "unitPrice": null,
+        "totalPrice": null,
+        "missing": [
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    },
+    {
+      "name": "P2 门派频道+发言人（无空格）",
+      "input": "【门派】小号：收130珍珠20个28万",
+      "expect": {
+        "side": "buy",
+        "itemName": "130珍珠",
+        "nameKnown": true,
+        "quantity": 20,
+        "amount": 280000,
+        "priceBasis": "unknown",
+        "unitPrice": null,
+        "totalPrice": null,
+        "missing": [
+          "priceBasis"
+        ],
+        "confirmable": false
+      }
+    }
+  ]
+}

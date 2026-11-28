@@ -1,0 +1,31 @@
+# 依赖与构建产物
+node_modules/
+out/
+dist/
+.cache/
+*.log
+
+# 环境变量：只允许提交 .env.staging.example
+.env
+.env.local
+.env.staging
+.env.staging.bak*
+.env.*.bak*
+*.env
+!*.env.example
+dev-app-update.yml
+
+# 打包临时
+release/
+*.asar
+
+# 本地回归临时目录（CDP 脚本、隔离 userData、截图、日志）
+tmp/
+
+# docs 只保留文字与 JSON，验收截图/日志不入库
+docs/*.png
+docs/*.gif
+docs/*.log
+docs/**/*.png
+docs/**/*.gif
+docs/**/*.log

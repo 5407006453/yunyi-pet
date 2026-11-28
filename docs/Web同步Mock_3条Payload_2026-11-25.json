@@ -1,0 +1,274 @@
+{
+  "meta": {
+    "generatedAt": "2026-11-24T22:09:28.591Z",
+    "mode": "local-mock",
+    "network": "none",
+    "contract": "Web端数据契约 v3（server_type 已上线）",
+    "localProject": "G:\\梦幻商人计算器\\梦幻云驿阁桌宠",
+    "note": "本文件是本地预演产物；requests 只用于审查形状，未发送到任何 Supabase 项目",
+    "serverIsolation": "trade_records / inventory_items 均显式写 server_type（free/time），按服物理隔离",
+    "userId": "9f3d9a46-2a97-4f5d-a4e4-8a8a8d0e2f31",
+    "idSaltAt": "2026-11-25T00:00:00.000Z",
+    "idSaltNote": "固定为 2026-11-25T00:00:00Z，仅用于让 mock id 可复现，不代表生成时间"
+  },
+  "fixtures": [
+    {
+      "kind": "普通买入",
+      "note": "整笔金额 220000 × 3 = 660000；买入侧 sell_price 写 0，fee_rate 写 0",
+      "local": {
+        "id": 1001,
+        "side": "buy",
+        "serverType": "time",
+        "itemName": "60级珍珠",
+        "displayName": "60级珍珠",
+        "itemKey": "simple|珍珠",
+        "itemCategory": "simple",
+        "itemAttrs": {
+          "level": 60
+        },
+        "totalPrice": 660000,
+        "unitPrice": 220000,
+        "quantity": 3,
+        "feeRate": null,
+        "channel": "玩家",
+        "role": "化生",
+        "createdAt": "2026-11-25T09:10:00+08:00"
+      }
+    },
+    {
+      "kind": "特殊物品卖出",
+      "note": "本地费率 0.01 → Web 百分数 1；售价整笔 300000，成本整笔 240000 必须进 buy_price",
+      "local": {
+        "id": 1002,
+        "side": "sell",
+        "serverType": "time",
+        "itemName": "3级红玛瑙",
+        "displayName": "3级红玛瑙",
+        "itemKey": "gem|红玛瑙|L3|P|Q|N|T",
+        "itemCategory": "gem",
+        "itemAttrs": {
+          "level": 3
+        },
+        "totalPrice": 300000,
+        "unitPrice": 150000,
+        "quantity": 2,
+        "cost": 240000,
+        "feeRate": 0.01,
+        "channel": "绿通摊位",
+        "role": "狮驼1",
+        "createdAt": "2026-11-25T10:20:00+08:00"
+      }
+    },
+    {
+      "kind": "产出",
+      "note": "Web trade_records 无 produce：本地流水 skipped，只落 inventory_items(source=asset)",
+      "local": {
+        "id": 1003,
+        "side": "produce",
+        "serverType": "time",
+        "itemName": "2级黑宝石",
+        "displayName": "2级黑宝石",
+        "itemKey": "gem|黑宝石|L2|P|Q|N|T",
+        "itemCategory": "gem",
+        "itemAttrs": {
+          "level": 2
+        },
+        "totalPrice": 0,
+        "unitPrice": 0,
+        "quantity": 2,
+        "feeRate": null,
+        "channel": null,
+        "role": "狮驼2",
+        "source": "抓鬼",
+        "createdAt": "2026-11-25T11:30:00+08:00"
+      }
+    }
+  ],
+  "mapped": {
+    "trade_records": [
+      {
+        "id": "yunyi-17rq7jx",
+        "type": "buy",
+        "item_name": "60级珍珠",
+        "quantity": 3,
+        "buy_price": 660000,
+        "sell_price": 0,
+        "fee_rate": 0,
+        "buy_channel": "玩家收购",
+        "sell_channel": "未指定",
+        "role": "化生",
+        "trade_at": "2026-11-25T01:10:00.000Z",
+        "server_type": "time",
+        "user_id": "9f3d9a46-2a97-4f5d-a4e4-8a8a8d0e2f31"
+      },
+      {
+        "id": "yunyi-1tudruy",
+        "type": "sell",
+        "item_name": "3级红玛瑙",
+        "quantity": 2,
+        "buy_price": 240000,
+        "sell_price": 300000,
+        "fee_rate": 1,
+        "buy_channel": "未指定",
+        "sell_channel": "未指定",
+        "role": "狮驼1",
+        "trade_at": "2026-11-25T02:20:00.000Z",
+        "server_type": "time",
+        "user_id": "9f3d9a46-2a97-4f5d-a4e4-8a8a8d0e2f31"
+      }
+    ],
+    "inventory_items": [
+      {
+        "id": "inv-13jcmky",
+        "name": "2级黑宝石",
+        "category": "宝石",
+        "source": "asset",
+        "stock": 2,
+        "mhb_price": 0,
+        "server_type": "time",
+        "user_id": "9f3d9a46-2a97-4f5d-a4e4-8a8a8d0e2f31"
+      }
+    ],
+    "skipped": [
+      {
+        "kind": "trade",
+        "localId": "1003",
+        "reason": "Web trade_records 不支持 produce，未映射"
+      }
+    ],
+    "warnings": [
+      "本地 produce（产出）在 Web trade_records 没有落点，已跳过；不要改写成 buy/sell",
+      "Web inventory_items 没有 itemKey 列；映射只用 displayName，等级必须已经拼进名字"
+    ]
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "table": "trade_records",
+      "path": "/rest/v1/trade_records?on_conflict=id",
+      "url": "http://local-mock.supabase.invalid/rest/v1/trade_records?on_conflict=id",
+      "headers": {
+        "apikey": "MOCK_ANON_KEY_NOT_REAL",
+        "Authorization": "Bearer MOCK_JWT_NOT_REAL",
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates",
+        "x-mock-user-id": "9f3d9a46-2a97-4f5d-a4e4-8a8a8d0e2f31"
+      },
+      "body": [
+        {
+          "id": "yunyi-17rq7jx",
+          "type": "buy",
+          "item_name": "60级珍珠",
+          "quantity": 3,
+          "buy_price": 660000,
+          "sell_price": 0,
+          "fee_rate": 0,
+          "buy_channel": "玩家收购",
+          "sell_channel": "未指定",
+          "role": "化生",
+          "trade_at": "2026-11-25T01:10:00.000Z",
+          "server_type": "time",
+          "user_id": "9f3d9a46-2a97-4f5d-a4e4-8a8a8d0e2f31"
+        },
+        {
+          "id": "yunyi-1tudruy",
+          "type": "sell",
+          "item_name": "3级红玛瑙",
+          "quantity": 2,
+          "buy_price": 240000,
+          "sell_price": 300000,
+          "fee_rate": 1,
+          "buy_channel": "未指定",
+          "sell_channel": "未指定",
+          "role": "狮驼1",
+          "trade_at": "2026-11-25T02:20:00.000Z",
+          "server_type": "time",
+          "user_id": "9f3d9a46-2a97-4f5d-a4e4-8a8a8d0e2f31"
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "table": "inventory_items",
+      "path": "/rest/v1/inventory_items?on_conflict=id",
+      "url": "http://local-mock.supabase.invalid/rest/v1/inventory_items?on_conflict=id",
+      "headers": {
+        "apikey": "MOCK_ANON_KEY_NOT_REAL",
+        "Authorization": "Bearer MOCK_JWT_NOT_REAL",
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates",
+        "x-mock-user-id": "9f3d9a46-2a97-4f5d-a4e4-8a8a8d0e2f31"
+      },
+      "body": [
+        {
+          "id": "inv-13jcmky",
+          "name": "2级黑宝石",
+          "category": "宝石",
+          "source": "asset",
+          "stock": 2,
+          "mhb_price": 0,
+          "server_type": "time",
+          "user_id": "9f3d9a46-2a97-4f5d-a4e4-8a8a8d0e2f31"
+        }
+      ]
+    }
+  ],
+  "mock": {
+    "ok": true,
+    "accepted": {
+      "trade_records": 2,
+      "inventory_items": 1
+    },
+    "rejected": [],
+    "stored": {
+      "trade_records": 2,
+      "inventory_items": 1
+    },
+    "snapshot": {
+      "trade_records": [
+        {
+          "id": "yunyi-17rq7jx",
+          "type": "buy",
+          "item_name": "60级珍珠",
+          "quantity": 3,
+          "buy_price": 660000,
+          "sell_price": 0,
+          "fee_rate": 0,
+          "buy_channel": "玩家收购",
+          "sell_channel": "未指定",
+          "role": "化生",
+          "trade_at": "2026-11-25T01:10:00.000Z",
+          "server_type": "time",
+          "user_id": "9f3d9a46-2a97-4f5d-a4e4-8a8a8d0e2f31"
+        },
+        {
+          "id": "yunyi-1tudruy",
+          "type": "sell",
+          "item_name": "3级红玛瑙",
+          "quantity": 2,
+          "buy_price": 240000,
+          "sell_price": 300000,
+          "fee_rate": 1,
+          "buy_channel": "未指定",
+          "sell_channel": "未指定",
+          "role": "狮驼1",
+          "trade_at": "2026-11-25T02:20:00.000Z",
+          "server_type": "time",
+          "user_id": "9f3d9a46-2a97-4f5d-a4e4-8a8a8d0e2f31"
+        }
+      ],
+      "inventory_items": [
+        {
+          "id": "inv-13jcmky",
+          "name": "2级黑宝石",
+          "category": "宝石",
+          "source": "asset",
+          "stock": 2,
+          "mhb_price": 0,
+          "server_type": "time",
+          "user_id": "9f3d9a46-2a97-4f5d-a4e4-8a8a8d0e2f31"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "completedAt": "2026-11-27T16:28:15.853Z",
+  "durationSec": 1800,
+  "intervalSec": 10,
+  "pressure": {
+    "count": 5,
+    "mbPerWorker": 400,
+    "totalAllocatedMB": 2000
+  },
+  "samples": 180,
+  "electron": {
+    "privateFirstFiveAvgMB": 457.8,
+    "privateLastFiveAvgMB": 500.6,
+    "privateDeltaMB": 42.8,
+    "privateSlopeMBPerMin": 0.475,
+    "wsFirstFiveAvgMB": 704.6,
+    "wsLastFiveAvgMB": 736.7,
+    "wsDeltaMB": 32.1,
+    "wsSlopeMBPerMin": -4.662,
+    "cpuAvgPct": 0.75,
+    "cpuMaxPct": 1.44
+  },
+  "system": {
+    "cpuAvgPct": 49.5,
+    "cpuMaxPct": 74,
+    "freeMemoryMinMB": 7019.1,
+    "freeMemoryLastMB": 8770.5
+  },
+  "pressureMemory": {
+    "avgMB": 2188.3,
+    "maxMB": 2208.2
+  },
+  "ocr": {
+    "finalScans": 603,
+    "restarts": 0,
+    "errorSamples": 0,
+    "lastDurationMsMax": 502
+  },
+  "conclusion": "PASS_NO_CONTINUOUS_MEMORY_SURGE: 预热后斜率和首尾均值差未达到泄漏阈值",
+  "criterion": "privateSlopeMBPerMin <= 1 且 lastFiveAvg-firstFiveAvg <= 100MB；同时检查曲线是否单调飙升。"
+}

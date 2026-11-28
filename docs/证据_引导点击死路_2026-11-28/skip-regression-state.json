@@ -1,0 +1,52 @@
+{
+  "freeCombo": null,
+  "expectedHotkey": "Ctrl+Alt+M",
+  "activeTestState": null,
+  "canceledTestState": null,
+  "recordingState": {
+    "inputValue": "按下你想用的组合键，例如 Ctrl+Alt+M",
+    "readOnly": true,
+    "inputClassName": "ob-input recording ",
+    "cancelText": "取消录制",
+    "cancelDisabled": false,
+    "completeDisabled": true,
+    "skipExists": true,
+    "skipDisabled": false,
+    "message": "按下你想用的组合键，例如 Ctrl+Alt+M"
+  },
+  "canceledRecordingState": {
+    "inputValue": "Ctrl+Alt+M",
+    "readOnly": true,
+    "inputClassName": "ob-input  ",
+    "cancelText": "取消",
+    "cancelDisabled": true,
+    "completeDisabled": true,
+    "skipExists": true,
+    "skipDisabled": false,
+    "message": "已取消本次测试；可重新录制，或跳过热键测试。"
+  },
+  "blurredState": {
+    "inputValue": "Ctrl+Alt+M",
+    "readOnly": true,
+    "inputClassName": "ob-input  ",
+    "cancelText": "取消",
+    "cancelDisabled": true,
+    "completeDisabled": true,
+    "skipExists": true,
+    "skipDisabled": false,
+    "message": "已取消本次测试；可重新录制，或跳过热键测试。"
+  },
+  "beforeSkip": {
+    "inputValue": "Ctrl+Alt+M",
+    "readOnly": true,
+    "inputClassName": "ob-input  ",
+    "cancelText": "取消",
+    "cancelDisabled": true,
+    "completeDisabled": true,
+    "skipExists": true,
+    "skipDisabled": false,
+    "message": "已取消本次测试；可重新录制，或跳过热键测试。"
+  },
+  "targetGone": true,
+  "clickError": null
+}

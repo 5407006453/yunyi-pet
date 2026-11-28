@@ -1,0 +1,84 @@
+{
+  "$comment": "本文件是唯一权威：任一侧改渠道语义，必须同改这里 + 两仓同时改测试（Web: src/lib/tradeDraft.test.ts；桌宠: scripts/test-web-mapper.mjs）。拷贝必须逐字节相同，不许本地改动。",
+  "version": 1,
+  "contract": "trade-channel.v1",
+  "rules": [
+    "写入：空 / 纯空白 / 字面「未指定」→ null，不落库",
+    "写入：用户选过的值原样保留，不追加「收购 / 出售」后缀",
+    "写入：只写本方向列，另一方向列一律 null",
+    "写入：来源标记与历史后缀值（自产入库 / 绿通摊位出售 / 绿通摊位收购）不是渠道，必须拒绝落库 → null",
+    "读取：null 与字面「未指定」统一归桶为「未指定」"
+  ],
+  "writeCases": [
+    {
+      "id": "buy-user-value",
+      "desc": "买入行用户选「普通摊位」→ 原样写 buy_channel，不加「收购」",
+      "side": "buy",
+      "channel": "普通摊位",
+      "expect": { "buy_channel": "普通摊位", "sell_channel": null }
+    },
+    {
+      "id": "sell-user-value",
+      "desc": "卖出行用户选「玩家」→ 原样写 sell_channel，不加「出售」",
+      "side": "sell",
+      "channel": "玩家",
+      "expect": { "buy_channel": null, "sell_channel": "玩家" }
+    },
+    {
+      "id": "buy-empty",
+      "desc": "买入行渠道为空串 → 两列都 null",
+      "side": "buy",
+      "channel": "",
+      "expect": { "buy_channel": null, "sell_channel": null }
+    },
+    {
+      "id": "sell-null",
+      "desc": "卖出行渠道为 null → 两列都 null",
+      "side": "sell",
+      "channel": null,
+      "expect": { "buy_channel": null, "sell_channel": null }
+    },
+    {
+      "id": "buy-whitespace",
+      "desc": "买入行渠道为纯空格 → 两列都 null",
+      "side": "buy",
+      "channel": "   ",
+      "expect": { "buy_channel": null, "sell_channel": null }
+    },
+    {
+      "id": "sell-unspecified-literal",
+      "desc": "卖出行渠道是历史占位字面「未指定」→ 两列都 null（不把占位当用户值落库）",
+      "side": "sell",
+      "channel": "未指定",
+      "expect": { "buy_channel": null, "sell_channel": null }
+    }
+  ],
+  "rejectCases": [
+    {
+      "id": "reject-source-marker",
+      "desc": "「自产入库」是来源标记，不是渠道：拒绝落库，归 null（来源只走 cost_basis）",
+      "values": ["自产入库"],
+      "expect": null
+    },
+    {
+      "id": "reject-legacy-suffix",
+      "desc": "「绿通摊位出售 / 绿通摊位收购」是旧版 mapper 拼出来的系统后缀：拒绝落库，归 null",
+      "values": ["绿通摊位出售", "绿通摊位收购"],
+      "expect": null
+    }
+  ],
+  "readCases": [
+    {
+      "id": "read-null",
+      "desc": "库里为 null（用户没选）→ 展示「未指定」",
+      "raw": null,
+      "expect": "未指定"
+    },
+    {
+      "id": "read-unspecified",
+      "desc": "库里是字面「未指定」→ 归桶仍是「未指定」（一个桶，不裂成两行）",
+      "raw": "未指定",
+      "expect": "未指定"
+    }
+  ]
+}

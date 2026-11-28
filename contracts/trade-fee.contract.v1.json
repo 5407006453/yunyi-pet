@@ -1,0 +1,61 @@
+{
+  "$comment": "本文件是唯一权威：trade_records.fee_rate 的单位、取值范围与换算方向只在这里定义。任一侧改语义，必须同改这里 + 两仓同时改测试（Web: src/lib/tradeFee.test.ts；桌宠: scripts/test-web-mapper.mjs）。两仓拷贝必须逐字节相同，SHA256 必须一致，不许本地改动。",
+  "version": 1,
+  "contract": "trade-fee.v1",
+  "unit": "percent",
+  "scale": "1.0 = 1%；100.0 = 100%",
+  "field": "trade_records.fee_rate",
+  "range": {
+    "min": 0,
+    "minInclusive": true,
+    "max": 100,
+    "maxInclusive": false
+  },
+  "rounding": {
+    "decimals": 2,
+    "mode": "half-up"
+  },
+  "defaults": {
+    "buy": 0,
+    "sell": 1
+  },
+  "petLocalInput": {
+    "unit": "decimal",
+    "scale": "0.01 = 1%",
+    "toPercent": "local * 100，四舍五入到 2 位小数",
+    "example": "本地 0.01 → Web 1.00；本地 1.0 → Web 100.00（越界，必须拒绝）"
+  },
+  "onOutOfRange": "reject",
+  "rejectMessage": "费率必须是百分数且 0 ≤ 费率 < 100（1.0 = 1%）；100 表示 100%，会把净利归零，契约拒绝",
+  "examples": [
+    {
+      "id": "sell-300-fee-1",
+      "desc": "售价 300、费率 1.0（=1%）→ 手续费 3、净利 297",
+      "input": { "sellPrice": 300, "buyPrice": 0, "feeRate": 1.0 },
+      "expect": { "fee": 3, "netProfit": 297 }
+    },
+    {
+      "id": "sell-300-fee-0",
+      "desc": "售价 300、费率 0（=0%）→ 手续费 0、净利 300",
+      "input": { "sellPrice": 300, "buyPrice": 0, "feeRate": 0 },
+      "expect": { "fee": 0, "netProfit": 300 }
+    }
+  ],
+  "rejectCases": [
+    {
+      "id": "reject-fee-100",
+      "desc": "费率 100（=100%）会把净利归零，越界，必须拒绝，禁止静默 clamp 或归零",
+      "value": 100
+    },
+    {
+      "id": "reject-fee-negative",
+      "desc": "费率为负，越界，必须拒绝",
+      "value": -1
+    },
+    {
+      "id": "reject-fee-nan",
+      "desc": "费率不是有限数字（空串/abc/NaN），必须拒绝",
+      "value": "abc"
+    }
+  ]
+}

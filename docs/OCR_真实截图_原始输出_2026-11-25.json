@@ -1,0 +1,78 @@
+{
+  "helper": "C:\\Users\\GIGABYTE\\AppData\\Roaming\\yunyi-pet\\win-ocr-helper.ps1",
+  "results": [
+    {
+      "file": "G:\\weixinBeifen\\xwechat_files\\wxid_2mpfm3xjdyfq12_c2f5\\temp\\RWTemp\\2026-11\\aeb93fe8e33dd546e5bbe720a389c913.jpg",
+      "name": "aeb93fe8e33dd546e5bbe720a389c913.jpg",
+      "raw": {
+        "text": "」 戈 墨 左 ；\r\n巛 击 鼠 标 左 物 昷 讼 《 右 键 使 用 物 品 。",
+        "ms": 831
+      },
+      "prep": {
+        "text": "．、3@逆泽巛温蕁递華在羔温巛巛巛4巛\r\n锦 衣\r\n造 击 鼠 标 左 键 抓 取 物 昷 《 毛 键 使 用 物 品 。",
+        "ms": 603
+      },
+      "prep2x": {
+        "text": "。 文 墨 左\r\n， 、 过 ※ ※ 0 寄 以 ： 以 0 ； 需 在 缘 绝 饪 多 ． ※ 蟛 嘭 孬 0 0 蟛 0 在 ： 孬 0 ， 在 00 。 0 仫 00 了 多 0 嘉 00\r\n讵 ， 行 0 任 法 宝 锦 衣 加 锁 ？\r\n巛 击 鼠 标 左 一 昷 ， ； 叾 《 右 镳 使 用 物 品 。",
+        "ms": 2724
+      },
+      "width": 2160,
+      "height": 3840
+    },
+    {
+      "file": "C:\\Users\\GIGABYTE\\AppData\\Local\\Doubao\\User Data\\ClipboardTemp\\e4e2adb0-eacb-4a48-82aa-1a073636a007.png",
+      "name": "e4e2adb0-eacb-4a48-82aa-1a073636a007.png",
+      "raw": {
+        "text": "2623005\r\n0 0 生\r\n亍 囊 《 任 务 《 法 宝 锦 衣 加 锁 《 ？",
+        "ms": 27
+      },
+      "prep": {
+        "text": "2623005\r\n0 0 為\r\n傘 0 0\r\n亍 囊 任 务 法 宝 《 锦 衣 《 加 锁",
+        "ms": 20
+      },
+      "prep2x": {
+        "text": "℃ 0 生 老\r\n、 疒\r\n了 囊 任 务 法 宝 锦 衣 加 锁",
+        "ms": 90
+      },
+      "width": 345,
+      "height": 601
+    },
+    {
+      "file": "G:\\weixinBeifen\\xwechat_files\\wxid_2mpfm3xjdyfq12_c2f5\\temp\\RWTemp\\2026-11\\157b7a11899eb032c9f7b3ff0602e880.png",
+      "name": "157b7a11899eb032c9f7b3ff0602e880.png",
+      "raw": {
+        "text": "1 蟣\r\n1 蟣",
+        "ms": 35
+      },
+      "prep": {
+        "text": "1\r\n1\r\n1 级",
+        "ms": 14
+      },
+      "prep2x": {
+        "text": "1\r\n1",
+        "ms": 42
+      },
+      "width": 379,
+      "height": 300
+    },
+    {
+      "file": "G:\\weixinBeifen\\xwechat_files\\wxid_2mpfm3xjdyfq12_c2f5\\temp\\RWTemp\\2026-11\\a987ae10364fcd74a76c2470711b6aee.png",
+      "name": "a987ae10364fcd74a76c2470711b6aee.png",
+      "raw": {
+        "text": "",
+        "ms": 34
+      },
+      "prep": {
+        "text": "",
+        "ms": 9
+      },
+      "prep2x": {
+        "text": "1 级\r\n1 级\r\n1 级\r\n1 级\r\n1 级\r\n1 级\r\n1 级\r\n1 级\r\n1 级\r\n1 级\r\n1\r\n1\r\n1 级\r\n1 级",
+        "ms": 24
+      },
+      "width": 294,
+      "height": 247
+    }
+  ],
+  "finishedAt": "2026-11-24T17:58:17.997Z"
+}
