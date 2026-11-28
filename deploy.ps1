@@ -124,6 +124,11 @@ if ([string]::IsNullOrWhiteSpace($OssKeySecret)) {
   $OssKeySecret = $env:OSS_ACCESS_KEY_SECRET
 }
 
+# 也允许使用本机 `ossutil config` 生成的默认配置文件，避免把 AccessKey 放进聊天或脚本。
+$OssConfigFile = Join-Path $env:USERPROFILE '.ossutilconfig'
+$hasOssEnv = -not [string]::IsNullOrWhiteSpace($OssKeyId) -and -not [string]::IsNullOrWhiteSpace($OssKeySecret)
+$hasOssConfig = Test-Path -LiteralPath $OssConfigFile
+
 $GhToken = $env:GH_TOKEN
 if ([string]::IsNullOrWhiteSpace($GhToken)) {
   $GhToken = $env:GITHUB_TOKEN
@@ -133,8 +138,8 @@ if (-not $SkipOss) {
   if (-not (Get-Command ossutil -ErrorAction SilentlyContinue)) {
     throw '未找到 ossutil。请先安装 ossutil 并加入 PATH，或使用 -SkipOss 跳过 OSS。'
   }
-  if ([string]::IsNullOrWhiteSpace($OssKeyId) -or [string]::IsNullOrWhiteSpace($OssKeySecret)) {
-    throw '缺少 OSS 密钥。请设置 ALIYUN_ACCESS_KEY_ID 和 ALIYUN_ACCESS_KEY_SECRET。'
+  if (-not $hasOssEnv -and -not $hasOssConfig) {
+    throw "缺少 OSS 凭据。请先运行 `ossutil config` 写入 $OssConfigFile，或设置 ALIYUN_ACCESS_KEY_ID/ALIYUN_ACCESS_KEY_SECRET（兼容 OSS_ACCESS_KEY_ID/OSS_ACCESS_KEY_SECRET）。"
   }
 }
 
@@ -160,21 +165,31 @@ if (-not $SkipOss) {
   Write-Host ''
   Write-Host '=== 上传阿里云 OSS ===' -ForegroundColor Cyan
 
-  # 同时写入当前进程环境变量，兼容 ossutil 2.x 的环境变量读取方式。
-  $env:OSS_ACCESS_KEY_ID = $OssKeyId
-  $env:OSS_ACCESS_KEY_SECRET = $OssKeySecret
+  if ($hasOssEnv) {
+    # 同时写入当前进程环境变量，兼容 ossutil 2.x 的环境变量读取方式。
+    $env:OSS_ACCESS_KEY_ID = $OssKeyId
+    $env:OSS_ACCESS_KEY_SECRET = $OssKeySecret
+  }
 
   foreach ($fileName in $OssFiles) {
     $localPath = Join-Path $DistDir $fileName
     $cloudUrl = "oss://$Bucket/$fileName"
 
     Write-Host "上传: $fileName -> $cloudUrl"
-    & ossutil cp $localPath $cloudUrl `
-      -e $Endpoint `
-      -i $OssKeyId `
-      -k $OssKeySecret `
-      -f `
-      --meta "Content-Type:$($OssContentTypes[$fileName])"
+    $ossArgs = @(
+      'cp', $localPath, $cloudUrl,
+      '-e', $Endpoint,
+      '-f',
+      '--meta', "Content-Type:$($OssContentTypes[$fileName])"
+    )
+
+    if ($hasOssEnv) {
+      $ossArgs += @('-i', $OssKeyId, '-k', $OssKeySecret)
+    } else {
+      $ossArgs += @('-c', $OssConfigFile)
+    }
+
+    & ossutil @ossArgs
 
     if ($LASTEXITCODE -ne 0) {
       throw "OSS 上传失败: $fileName，退出码 $LASTEXITCODE"
