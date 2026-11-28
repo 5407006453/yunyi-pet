@@ -28,7 +28,7 @@ import {
 } from '../shared/ocr'
 import { getQuickEntryWindow } from './quickEntryWindow'
 import { takeStagedOcrImage } from './ocrImageStage'
-import { readClipboardOcrImage, suppressClipboardOcr } from './clipboardOcr'
+import { readClipboardOcrImage } from './clipboardOcr'
 import { captureGameWindow } from './gameWindowCapture'
 import { saveNameEvidence } from './nameEvidence'
 import {
@@ -742,8 +742,6 @@ async function previewForOcr(png: Buffer): Promise<OcrPreview> {
  * 没有真实游戏截图时，可用 YUNYI_OCR_ITEM_MOCK_TEXT / _IMAGE 做 UI 状态机演示。
  */
 export async function ocrItemShot(_source?: OcrItemSource): Promise<OcrItemShotResult> {
-  // 截图/暂存期间让剪贴板监听静默，避免自己触发自己
-  suppressClipboardOcr(3000)
   const staged = takeStagedOcrImage()
 
   const mockText = process.env.YUNYI_OCR_ITEM_MOCK_TEXT

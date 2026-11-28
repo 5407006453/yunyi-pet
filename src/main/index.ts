@@ -20,8 +20,10 @@ import { startReminderScheduler, stopReminderScheduler, type FirePayload } from 
 import { startOnlineTracker, stopOnlineTracker, getOnlineStats } from './online'
 import { openReportWindow } from './reportWindow'
 import { initOcr, shutdownOcr } from './ocr'
-import { initClipboardOcrMonitor, shutdownClipboardOcrMonitor } from './clipboardOcr'
 import { initAutoUpdater, checkForUpdatesManual } from './updater'
+import { registerReleaseNotesIpc } from './releaseNotesIpc'
+import { openReleaseNotesWindow } from './releaseNotesWindow'
+import { evaluateStartupReleaseNotes } from './releaseNotesStore'
 
 /**
  * 诊断 IPC 总开关：只在开发环境（未打包）打开。
@@ -163,6 +165,13 @@ if (!gotLock) {
     console.log(`node:sqlite: ${nodeProbe.available ? 'available' : 'unavailable'} (${nodeProbe.detail})`)
 
     registerIpc()
+    registerReleaseNotesIpc()
+
+    // 更新说明：新版本首次启动时读取下载完成时缓存的 Release Notes。
+    const startupReleaseNotes = evaluateStartupReleaseNotes()
+    if (startupReleaseNotes) {
+      openReleaseNotesWindow()
+    }
 
     // 自动更新：启动 4 秒后静默检查；断网/GitHub 失败只记日志，不影响主功能。
     initAutoUpdater()
@@ -202,7 +211,6 @@ if (!gotLock) {
     // 速记（P0-D2）：先建好隐藏的输入框窗口，再挂全局热键。
     // 热键注册失败必须看得见：托盘气泡 + 系统通知 + 日志，绝不静默失效。
     createQuickEntryWindow()
-    initClipboardOcrMonitor()
     onHotkeyStatus((s) => {
       if (s.registered) return
       const body = `${s.accelerator}：${s.reason}`
@@ -252,7 +260,6 @@ if (!gotLock) {
     stopOutboxScheduler()
     stopCursorWatch()
     void shutdownOcr()
-    shutdownClipboardOcrMonitor()
     closeDatabase()
     destroyTray()
   })

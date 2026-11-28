@@ -42,9 +42,12 @@ export function readImageFile(file: File): Promise<string> {
   })
 }
 
-/** 统一入口：校验 + 转 dataURL + 交给主进程暂存 */
-export async function stageDroppedImage(file: File): Promise<void> {
+/** 统一入口：校验 + 转 dataURL + 交给主进程暂存；拖拽和显式粘贴共用 */
+export async function stageDroppedImage(
+  file: File,
+  origin: 'drag' | 'clipboard' = 'drag'
+): Promise<void> {
   const dataUrl = await readImageFile(file)
-  const res = await window.petApi.stageOcrImage(dataUrl, 'drag')
+  const res = await window.petApi.stageOcrImage(dataUrl, origin)
   if (!res?.ok) throw new Error(res?.reason || '图片暂存失败')
 }

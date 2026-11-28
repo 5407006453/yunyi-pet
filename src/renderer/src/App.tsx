@@ -4,6 +4,7 @@ import SettingsView from './SettingsView'
 import QuickEntryView from './quick-entry/QuickEntryView'
 import ReportView from './ReportView'
 import OnboardingView from './OnboardingView'
+import ReleaseNotesView from './ReleaseNotesView'
 import UpdateNotifier from './UpdateNotifier'
 
 /**
@@ -19,6 +20,7 @@ export default function App() {
   const isQuick = hash.includes('quick')
   const isReport = hash.includes('report')
   const isOnboarding = hash.includes('onboarding')
+  const isReleaseNotes = hash.includes('release-notes')
 
   useEffect(() => {
     const view = isQuick
@@ -29,11 +31,14 @@ export default function App() {
           ? 'settings'
           : isOnboarding
             ? 'onboarding'
-            : 'pet'
+            : isReleaseNotes
+              ? 'release-notes'
+              : 'pet'
     document.body.dataset.view = view
     document.documentElement.dataset.view = view
-  }, [isQuick, isSettings, isReport, isOnboarding])
+  }, [isQuick, isSettings, isReport, isOnboarding, isReleaseNotes])
 
+  if (isReleaseNotes) return <ReleaseNotesView />
   if (isOnboarding) return <OnboardingView />
   if (isQuick) return <QuickEntryView />
   if (isReport) return <ReportView />

@@ -398,6 +398,22 @@ export function getSetting(key: string): string | null {
   }
 }
 
+/** 只读判断本地是否已有账本流水，用于区分真新用户与 0.3.1 老用户升级。 */
+export function hasTradesRows(): boolean {
+  if (!db) return false
+
+  let stmt: ReturnType<Database['prepare']> | null = null
+  try {
+    stmt = db.prepare('SELECT 1 FROM trades LIMIT 1')
+    return stmt.step()
+  } catch (error) {
+    notifyDatabaseError(error, 'sqlite-has-trades')
+    return false
+  } finally {
+    stmt?.free()
+  }
+}
+
 export function setSetting(key: string, value: string): void {
   if (!db) return
   try {

@@ -353,9 +353,11 @@ PRIMARY KEY (server_type, item_key)
 - **卖出品名：已改为从库存里点（0.2.2）**。`parseItemKey()` 让 `item_key` 可逆，选中即得到与库存行完全一致的键，`checkSellStock` 必中；「库存里没有」的手打出口保留。**已知边界**：库存来自账本，清零前就存在、但从没记过收购/产出的货不在库存里，只能用「手打品名」走老路径；「首次卖出时补建库存行」尚未做。
 - **首启引导与诊断容错：已落地（0.3.0-beta）**：独立 3 步引导、`Ctrl+Alt+M` 真实按键测试、热键录制取消/失焦退出与显式跳过、脱敏诊断 ZIP、SQLite 失败弹窗与一键导出均已实测；本地写 `is_beta_tester=true`，云端迁移仅预留字段且未执行。
 - **五开压力测试：已完成 30 分钟（0.3.0-beta）**：180 个采样点、OCR 603 次、0 错误/0 重启；Electron 私有内存 457.8MB → 500.6MB，斜率 0.475MB/min，结论为无持续内存泄漏；未接入游戏 FPS/帧时间遥测。
-- **战报分享关闭热修：已落地（0.3.0-beta）**：战报导出写入剪贴板前标记为应用自身图片，剪贴板 OCR 不再把战报 PNG 误判为游戏截图并自动弹出速记窗；战报新增 `Esc` 关闭，窗口复用/关闭生命周期同步加固。外部剪贴板图片 OCR 通道保持可用。
+- **战报分享关闭热修：已落地（0.3.0-beta）**：战报导出写入剪贴板前标记为应用自身图片，避免战报 PNG 被手动剪贴板兜底误判；战报新增 `Esc` 关闭，窗口复用/关闭生命周期同步加固。
+- **第三方截图误触发修复：源码已落地，未发布（D-021，2026-11-28）**：按站长决策彻底关闭后台剪贴板轮询自动唤起；仅保留速记框“截图”、拖拽和显式 `Ctrl+V` 粘贴。OCR 面板新增“取消识别/关闭结果”，速记窗新增常驻 `×`，ESC 改为先关 OCR 面板、再关速记窗；关闭时递增 `ocrRunId` 使迟到结果失效。`typecheck`、`build`、隔离 CDP 回归通过；等待 `0.3.2-beta` 出包与真实增量更新验证。
 - **首启引导点击死路热修：已落地（0.3.0-beta）**：第 3 步点击只读热键输入框后可通过取消按钮、失焦或“跳过热键测试”恢复；跳过记录为 `hotkey.registered=false、skipped=true`，正常真实按键成功路径仍记录 `registered=true、skipped=false`。
 - **自动更新与 GitHub Releases：已集成并发布（0.3.1-beta）**：`electron-updater@6.8.11` 已接入启动静默检查、后台下载、进度提示、下载完成对话框与 `quitAndInstall()`；`v0.3.1-beta` Pre-release 已发布。`0.3.1-beta` 是最后一次手动安装基线，首次真实 `0.3.1 → 0.3.2` 增量更新待下一版验证。
+- **更新日志弹窗：0.3.2-beta 源码已落地**：`update-downloaded` 时缓存 `pending_release_notes`，启动时按 `last_run_version` 判定升级；独立 `#/release-notes` 窗口纯文本展示 GitHub Release Notes，`×`、ESC、“我知道了”均确认并清缓存。真新用户静默初始化，`0.3.1-beta` 老用户通过历史设置/流水证据识别；无 Notes 时使用标准兜底文案。新增 `scripts/test-release-notes.mjs` 并接入 `test:unit`，`test:unit`、`typecheck`、`build` 均通过。
 - **未做/暂不做**：收费到期拦截（本批明确不做，所有功能保持免费）、区服名 `server_name`、`opening_balances_by_role.server_type`、立绘去特征化定稿、Windows 代码签名、干净机器安装验收、游戏内 FPS 遥测；GitHub 国内下载速度待内测反馈后再决定是否切换国内分发源。
 
 ---
@@ -388,6 +390,8 @@ PRIMARY KEY (server_type, item_key)
 | 2026-11-28 | **首启引导点击死路热修（0.3.0-beta 重建）**：内测反馈第 3 步鼠标单击热键输入框后无法跳过引导且无法删除提示文案。根因是只读输入框聚焦即进入录制态、缺少失焦退出和录制态取消，且完成按钮强制热键实测通过。`OnboardingView.tsx` 新增失焦退出、录制态取消和“跳过热键测试”入口；`shared/onboarding.ts` 增加 `skipped`，`ipc.ts` 完成前清理一次性测试热键并持久化跳过状态，`onboarding.ts` 落盘 `hotkey.skipped`。隔离 userData CDP 回归：取消录制/失焦退出/跳过关闭均通过，跳过落盘 `registered=false,skipped=true`；`Ctrl+Alt+T` 真实按键成功路径落盘 `registered=true,skipped=false`。`typecheck`/`build`/`test:unit`/asar 断言通过；当前包 SHA256 `C1529B7EA2F51E0AC6BDBC0E9170589876C3AF2462E04582630508E9447AE5FF`；证据见 `docs/证据_引导点击死路_2026-11-28/` |
 
 | 2026-11-28 | **electron-updater 与 GitHub Releases（0.3.1-beta）**：新增 `src/shared/updates.ts`、`src/main/updater.ts`、`src/renderer/src/UpdateNotifier.tsx`，接入静默检查、自动下载、进度、完成对话框与重启安装；GitHub owner/repo 为 `5407006453/yunyi-pet`，Pre-release 已发布。0.3.1 同时包含快速记账 ESC 修复；详见 `docs/11_更新日志_0.3.1-beta_electron-updater_2026-11-28.md` 与 `docs/12_下次发版SOP_傻瓜式_2026-11-28.md` |
+| 2026-11-28 | **D-021 第三方截图误触发与 OCR 关闭链路修复（源码未发布）**：删除后台剪贴板 700ms 轮询和设置开关副作用，改为截图按钮/拖拽/显式粘贴三入口；OCR 面板补取消/关闭按钮，速记窗补鼠标 `×`，ESC 分层并通过 `ocrRunId` 作废迟到结果。隔离 CDP 回归 `CLIPBOARD_CLOSE_REGRESSION_PASSED`；证据见 `docs/证据_第三方截图误触发_2026-11-28/`，等待 `0.3.2-beta` 打包发布 |
+| 2026-11-28 | **更新完成后 Release Notes 弹窗（0.3.2-beta 源码）**：新增 `src/shared/releaseNotes.ts`、`src/main/releaseNotesStore.ts`、`src/main/releaseNotesWindow.ts`、`src/main/releaseNotesIpc.ts`、`src/renderer/src/ReleaseNotesView.tsx`；下载完成缓存 Release Notes，启动时比较版本并打开独立窗口，确认后写 `last_run_version` 并清缓存。纯文本渲染避免 XSS，新增 12 项单测；`test:unit`、`typecheck`、`build` 通过，等待打包与真实增量更新验证 |
 
 ### 10.1 快记窗拖动实现口径
 

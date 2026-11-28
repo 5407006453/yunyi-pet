@@ -2,6 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { ProgressInfo, UpdateInfo } from 'electron-updater'
 import type { UpdateCheckResult, UpdateStatus } from '../shared/updates'
+import { normalizeReleaseNotes } from '../shared/releaseNotes'
+import { savePendingReleaseNotes } from './releaseNotesStore'
 
 let initialized = false
 let checkPromise: Promise<UpdateCheckResult> | null = null
@@ -13,20 +15,6 @@ function sendStatus(status: UpdateStatus): void {
       win.webContents.send('update:status', status)
     }
   }
-}
-
-function normalizeNotes(notes: UpdateInfo['releaseNotes']): string | null {
-  if (!notes) return null
-  if (typeof notes === 'string') return notes
-  if (Array.isArray(notes)) {
-    return (
-      notes
-        .map((item) => (typeof item === 'string' ? item : item?.note ?? ''))
-        .filter(Boolean)
-        .join('\n') || null
-    )
-  }
-  return null
 }
 
 async function promptInstall(info: UpdateInfo): Promise<void> {
@@ -104,7 +92,7 @@ export function initAutoUpdater(): void {
         phase: 'available',
         version: info.version,
         releaseDate: info.releaseDate,
-        releaseNotes: normalizeNotes(info.releaseNotes)
+        releaseNotes: normalizeReleaseNotes(info.releaseNotes)
       })
     })
 
@@ -124,6 +112,12 @@ export function initAutoUpdater(): void {
 
     autoUpdater.on('update-downloaded', (info) => {
       downloadedInfo = info
+      try {
+        savePendingReleaseNotes(info.version, normalizeReleaseNotes(info.releaseNotes))
+      } catch (error) {
+        // 缓存失败不能阻断重启安装；新版本启动时会走通用兜底文案。
+        console.error('[updater] save release notes failed:', error)
+      }
       sendStatus({ phase: 'downloaded', version: info.version })
       void promptInstall(info)
     })

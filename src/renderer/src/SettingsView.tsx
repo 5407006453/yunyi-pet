@@ -249,8 +249,6 @@ export default function SettingsView() {
   const [ocrStatus, setOcrStatus] = useState<OcrStatus | null>(null)
   const [ocrBusy, setOcrBusy] = useState(false)
   const [ocrMsg, setOcrMsg] = useState('')
-  /** 剪贴板截图自动识别：默认关闭，打开后主进程立即启停监听 */
-  const [clipboardOcrOn, setClipboardOcrOn] = useState(false)
   const [ocrScope, setOcrScope] = useState<OcrMonitorScope>('single')
   const [ocrBackgroundBroadcast, setOcrBackgroundBroadcast] = useState(false)
   const [ocrNameEvidence, setOcrNameEvidence] = useState(false)
@@ -432,8 +430,6 @@ export default function SettingsView() {
       setOcrGroups((await window.petApi.getSetting('ocr_groups')) || DEFAULT_OCR_GROUPS)
       const interval = await window.petApi.getSetting('ocr_interval_ms')
       if (interval && Number(interval) >= 500) setOcrInterval(Number(interval))
-      const clipOcr = await window.petApi.getSetting('ocr_clipboard_enabled')
-      setClipboardOcrOn(clipOcr === '1')
       const scopeRaw = (await window.petApi.getSetting('ocr_monitor_scope')) ?? st.scope ?? 'single'
       setOcrScope(scopeRaw === 'multi' ? 'multi' : 'single')
       setOcrMultiMode(normalizeOcrMultiMode(await window.petApi.getSetting(OCR_MULTI_SETTING_KEY)))
@@ -1375,33 +1371,14 @@ export default function SettingsView() {
       <section className="swSec swOcrEntrySec">
         <h2>截图识别入口</h2>
         <div className="swHint">
-          除了速记框里的「截图」按钮，也可以直接用微信 Alt+A、Snipaste 等工具截图，或把 png / jpg 拖到小驿/速记框。
+          除了速记框里的「截图」按钮，也可以把微信 Alt+A、Snipaste 等工具截取的图片直接粘贴或拖入小驿/速记框；后台不会自动监听剪贴板截图。
         </div>
         <div className="swOcrScope">
           <b>OCR 能力边界：</b>
           {OCR_SCOPE_NOTE} 游戏截图如果数字没识别出来，会自动进入属性补全面板，不按错误处理。
         </div>
-        <div className="swToggleRow">
-          <label className="swToggle">
-            <input
-              type="checkbox"
-              checked={clipboardOcrOn}
-              onChange={(e) => {
-                const on = e.target.checked
-                setClipboardOcrOn(on)
-                void window.petApi.setSetting('ocr_clipboard_enabled', on ? '1' : '0')
-                tip(on ? '已开启：复制截图后自动唤出' : '已关闭剪贴板截图识别')
-              }}
-            />
-            <span className="swToggleTrack" aria-hidden="true">
-              <span className="swToggleKnob" />
-            </span>
-            <span className="swToggleText">自动识别剪贴板中的截图</span>
-          </label>
-          <span className={clipboardOcrOn ? 'swBadge ok' : 'swBadge'}>{clipboardOcrOn ? '监听中' : '默认关闭'}</span>
-        </div>
         <div className="swHint">
-          开启后每 700ms 检查一次剪贴板，同一张图 500ms 内只触发一次；速记框已弹着时不会抢焦点。识别成功后清空剪贴板里的图片，不落盘。
+          后台不再自动监听剪贴板截图；需要识别时，在速记框点击「截图」，或把图片拖入速记框。
         </div>
         <div className="swHint">
           拖拽识别默认可用：把图片拖到小驿身上或速记框，悬停会出现「{OCR_DROP_TITLE}」与「{OCR_DROP_SUB}」；松手后和截图、剪贴板共用同一套游戏窗口取图与 OCR，不再先选 [背包] / [仓库]。

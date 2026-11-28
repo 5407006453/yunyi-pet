@@ -21,6 +21,7 @@ import type {
   OnboardingState
 } from '../../shared/onboarding'
 import type { UpdateStatus } from '../../shared/updates'
+import type { ReleaseNotesPayload } from '../../shared/releaseNotes'
 
 export type Reminder = {
   id: string
@@ -342,6 +343,11 @@ export interface PetApi {
   }>
   installUpdate(): Promise<{ ok: boolean; reason?: string }>
   onUpdateStatus(cb: (status: UpdateStatus) => void): () => void
+
+  /** 更新说明窗口 */
+  getReleaseNotes(): Promise<ReleaseNotesPayload | null>
+  ackReleaseNotes(version: string): Promise<{ ok: boolean; reason?: string }>
+  closeReleaseNotes(): void
 }
 
 export type HotkeyStatus = {

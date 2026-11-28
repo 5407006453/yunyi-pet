@@ -81,11 +81,7 @@ import {
   stageImageDataUrl,
   type OcrImageOrigin
 } from './ocrImageStage'
-import {
-  markClipboardImageAsSelf,
-  setClipboardOcrEnabled,
-  suppressClipboardOcr
-} from './clipboardOcr'
+import { markClipboardImageAsSelf } from './clipboardOcr'
 import {
   getHotkeyStatus,
   setHotkey,
@@ -150,12 +146,6 @@ export function registerIpc(): void {
     if (typeof key !== 'string' || key.length === 0 || key.length > 128) return false
     if (typeof value !== 'string' || value.length > 4096) return false
     setSetting(key, value)
-    // 剪贴板监听是常驻副作用，不能只存值不启停；默认关闭
-    if (key === 'ocr_clipboard_enabled') {
-      const on = value === '1'
-      setClipboardOcrEnabled(on)
-      notifySettingsChanged()
-    }
     // 同步开关改完立刻让设置页重算（主进程每次发送前都会实时解析，不需要重启）
     if (key === SEND_SWITCH_KEY) notifySettingsChanged()
     return true
@@ -446,8 +436,6 @@ export function registerIpc(): void {
     if (origin !== 'clipboard' && origin !== 'drag') return { ok: false, reason: '未知图片来源' }
     if (typeof dataUrl !== 'string') return { ok: false, reason: '图片数据为空' }
 
-    // 暂存/唤出期间让监听器静默，避免同一张剪贴板图再次触发
-    suppressClipboardOcr(3000)
     const meta = await stageImageDataUrl(dataUrl, origin as OcrImageOrigin)
     if ('error' in meta) return { ok: false, reason: meta.error }
     showQuickEntryWithStagedImage(meta)

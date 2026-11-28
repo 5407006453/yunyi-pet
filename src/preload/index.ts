@@ -8,6 +8,7 @@ import type {
   OnboardingState
 } from '../shared/onboarding'
 import type { UpdateStatus } from '../shared/updates'
+import type { ReleaseNotesPayload } from '../shared/releaseNotes'
 
 /** 诊断 API：仅开发环境（未打包）挂出来；生产构建既不注册也不暴露 */
 const diagApi =
@@ -317,7 +318,14 @@ const petApi = {
     const listener = (_event: unknown, payload: UpdateStatus) => cb(payload)
     ipcRenderer.on('update:status', listener)
     return () => ipcRenderer.removeListener('update:status', listener)
-  }
+  },
+
+  // 更新说明：启动时拉取、用户确认后清缓存并更新 last_run_version
+  getReleaseNotes: (): Promise<ReleaseNotesPayload | null> =>
+    ipcRenderer.invoke('update:get-release-notes'),
+  ackReleaseNotes: (version: string): Promise<{ ok: boolean; reason?: string }> =>
+    ipcRenderer.invoke('update:ack-release-notes', version),
+  closeReleaseNotes: (): void => ipcRenderer.send('release-notes:close')
 }
 
 contextBridge.exposeInMainWorld('petApi', petApi)

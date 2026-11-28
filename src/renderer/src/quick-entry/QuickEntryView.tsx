@@ -5,7 +5,14 @@
  * OCR 只生成草稿，最终仍由确认卡逐条 addTrade 写入。
  */
 
-import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent as ReactClipboardEvent,
+  type DragEvent as ReactDragEvent
+} from 'react'
 import { canConfirm, parseTrade, type ParsedTrade, type TradeSide } from '../../../shared/parse/tradeParser'
 import {
   parseItemKey,
@@ -147,6 +154,7 @@ export default function QuickEntryView() {
   useEffect(() => onActiveServerChange(setServerType), [])
 
   const resetOcrFields = (): void => {
+    ocrRunId.current += 1
     setOcrStep('closed')
     setOcrShot(null)
     setOcrDraft(null)
@@ -297,6 +305,15 @@ export default function QuickEntryView() {
     resetOcr()
   }
 
+  /** 只关闭 OCR 结果/扫描面板，保留速记输入框和已输入草稿。 */
+  const closeOcrPanel = (): void => {
+    ocrRunId.current += 1
+    resetOcrFields()
+    setOcrImage(null)
+    window.petApi.clearOcrImageStage()
+    inputRef.current?.focus()
+  }
+
   // ESC 不能只绑在输入框上：焦点在确认卡、批量卡或按钮上时也要能关闭/收起。
   // 输入态保持“关闭并清草稿”；确认/批量态按界面提示“收起但保留待确认卡”。
   useEffect(() => {
@@ -307,11 +324,15 @@ export default function QuickEntryView() {
         window.petApi.quickHideSoft()
         return
       }
+      if (ocrStep !== 'closed') {
+        closeOcrPanel()
+        return
+      }
       close()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [phase, close])
+  }, [phase, close, closeOcrPanel, ocrStep])
 
   const submit = (rawArg?: string, attrPatch: Partial<ItemAttrs> = {}): void => {
     const raw = (rawArg ?? text).trim()
@@ -658,6 +679,23 @@ export default function QuickEntryView() {
     }
   }
 
+  /** 仅拦截显式粘贴的图片；普通文本粘贴保持浏览器默认行为。 */
+  const onPaste = async (e: ReactClipboardEvent): Promise<void> => {
+    const file = firstImageFromDataTransfer(e.clipboardData)
+    if (!file) return
+    e.preventDefault()
+    if (phase !== 'input' || ocrStep === 'scanning') {
+      setDropMsg('先把当前确认卡处理完，再粘贴图片')
+      return
+    }
+    setDropMsg('')
+    try {
+      await stageDroppedImage(file, 'clipboard')
+    } catch (err) {
+      setDropMsg((err as Error)?.message ?? '图片读取失败')
+    }
+  }
+
   useEffect(() => {
     const prevent = (e: DragEvent): void => {
       if (e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes('Files')) {
@@ -694,6 +732,7 @@ export default function QuickEntryView() {
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={(e) => void onDrop(e)}
+      onPaste={(e) => void onPaste(e)}
     >
       {dragActive ? (
         <div className="qeDropMask" aria-live="polite">
@@ -712,6 +751,15 @@ export default function QuickEntryView() {
                 ? `A 逐件 ${ocrQueueIndex + 1}/${ocrQueue.length} · Esc 收起`
                 : 'Esc 收起（卡片留着）'}
           </span>
+          <button
+            type="button"
+            className="qe-mini qe-close"
+            onClick={() => void window.petApi.quickHideSoft()}
+            aria-label="收起速记窗"
+            title="收起（Esc）"
+          >
+            ×
+          </button>
         </div>
       ) : (
         <div className="qe-inputbar" onMouseDown={beginWindowDrag}>
@@ -727,6 +775,7 @@ export default function QuickEntryView() {
               className="qe-input"
               value={text}
               placeholder="一句话：收 3段红玛瑙 20个 28万 单价"
+              title="可直接粘贴截图，或点击右侧「截图」按钮"
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing && phase === 'input') {
@@ -756,6 +805,15 @@ export default function QuickEntryView() {
               </>
             )}
           </div>
+          <button
+            type="button"
+            className="qe-mini qe-close"
+            onClick={close}
+            aria-label="关闭速记窗"
+            title="关闭（Esc）"
+          >
+            ×
+          </button>
         </div>
       )}
 
@@ -798,6 +856,11 @@ export default function QuickEntryView() {
                 <span className="ocrPanelHint">
                   单次轻量预处理，不发网络请求；没有游戏窗口才回退剪贴板 / 全屏并提示。
                 </span>
+                <div className="ocrPanelActions">
+                  <button type="button" className="qe-mini" onClick={closeOcrPanel}>
+                    取消识别
+                  </button>
+                </div>
               </div>
             </>
           ) : null}
@@ -876,24 +939,42 @@ export default function QuickEntryView() {
                   <div className="ocrPanelHint">
                     默认方案：{ocrMultiMode === 'A' ? 'A 逐件确认' : 'B 批量确认'} · 可在「设置 → 识别与监控 → 多件识别方案」修改。
                   </div>
+                  <div className="ocrPanelFoot">
+                    <span className="ocrPanelHint">选择候选后进入确认卡；也可关闭面板继续手填。</span>
+                    <div className="ocrPanelActions">
+                      <button type="button" className="qe-mini" onClick={closeOcrPanel}>
+                        关闭结果
+                      </button>
+                    </div>
+                  </div>
                 </>
               ) : activeProfile ? (
                 <div className="ocrPanelFoot">
                   <button className="btn primary" onClick={() => startQueue([activeProfile], 0)}>
                     带入确认卡
                   </button>
-                  <button className="qe-mini" onClick={startOcrShot}>
-                    重拍
-                  </button>
+                  <div className="ocrPanelActions">
+                    <button type="button" className="qe-mini" onClick={closeOcrPanel}>
+                      关闭结果
+                    </button>
+                    <button type="button" className="qe-mini" onClick={startOcrShot}>
+                      重拍
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="ocrPanelFoot">
                   <span className="ocrPanelHint">
                     OCR 原文只用于排查，上方输入框可直接手填；词典候选没有命中时不要硬猜。
                   </span>
-                  <button className="qe-mini" onClick={startOcrShot}>
-                    重拍
-                  </button>
+                  <div className="ocrPanelActions">
+                    <button type="button" className="qe-mini" onClick={closeOcrPanel}>
+                      关闭结果
+                    </button>
+                    <button type="button" className="qe-mini" onClick={startOcrShot}>
+                      重拍
+                    </button>
+                  </div>
                 </div>
               )}
 
