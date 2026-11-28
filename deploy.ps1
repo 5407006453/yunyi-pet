@@ -58,6 +58,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# 原生 CLI（gh/ossutil/curl）的退出码由脚本显式判断，避免“Release 不存在”等预期非零码被当成终止错误。
+if (Get-Variable -Name 'PSNativeCommandUseErrorActionPreference' -ErrorAction SilentlyContinue) {
+  $PSNativeCommandUseErrorActionPreference = $false
+}
 
 if ([string]::IsNullOrWhiteSpace($DistDir)) {
   $DistDir = Join-Path $PSScriptRoot 'dist'
