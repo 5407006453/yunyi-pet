@@ -14,10 +14,28 @@ export type Reminder = ReminderTimeRule & {
 const KEY = 'reminders'
 const FIRED_KEY = 'reminders_fired'
 const TAB_KEY = 'reminders_tab'
+const HYDRATION_MIGRATION_KEY = 'reminders_hydration_migrated_v1'
+
+/**
+ * 原先是主进程每整点硬编码的喝水提醒；现在作为普通“每小时”提醒交给用户。
+ * 默认保持开启，老用户升级后行为不变，但可以在提醒页改文案、关掉或删除。
+ */
+export function defaultHydrationReminder(): Reminder {
+  return {
+    id: 'builtin-hydrate',
+    name: '喝口水歇一下',
+    hhmm: '00:00',
+    days: [],
+    enabled: true,
+    repeat: 'hourly',
+    voice: 'hourly'
+  }
+}
 
 /** 内置示例：时间只是占位，让站长在面板里改成自己服里的真实时间 */
 export function defaultReminders(): Reminder[] {
   return [
+    defaultHydrationReminder(),
     { id: 'builtin-daily', name: '每日日常（示例，可改时间）', hhmm: '09:00', days: [], enabled: true, repeat: 'daily' },
     { id: 'builtin-bang', name: '帮战（示例，可改时间）', hhmm: '20:00', days: [3, 6], enabled: true, repeat: 'daily' },
     { id: 'builtin-feifei', name: '肥肥帮战（示例，可改时间）', hhmm: '21:00', days: [], enabled: false, repeat: 'daily' },
@@ -53,17 +71,35 @@ function normalize(list: unknown): Reminder[] {
   return out
 }
 
+/**
+ * 老库只迁移一次：把以前不可见的整点喝水自动提醒补成一条可编辑的每小时提醒。
+ * 用户之后删掉它也不会再被补回来。
+ */
+function migrateHydration(list: Reminder[]): Reminder[] {
+  if (getSetting(HYDRATION_MIGRATION_KEY) === '1') return list
+  const next = list.some((item) => item.id === defaultHydrationReminder().id)
+    ? list
+    : [defaultHydrationReminder(), ...list]
+  setSetting(KEY, JSON.stringify(next))
+  setSetting(HYDRATION_MIGRATION_KEY, '1')
+  return next
+}
+
 export function loadReminders(): Reminder[] {
   const raw = getSetting(KEY)
   if (!raw) {
     const seed = defaultReminders()
     setSetting(KEY, JSON.stringify(seed))
+    setSetting(HYDRATION_MIGRATION_KEY, '1')
     return seed
   }
   try {
-    return normalize(JSON.parse(raw))
+    return migrateHydration(normalize(JSON.parse(raw)))
   } catch {
-    return defaultReminders()
+    const seed = defaultReminders()
+    setSetting(KEY, JSON.stringify(seed))
+    setSetting(HYDRATION_MIGRATION_KEY, '1')
+    return seed
   }
 }
 
@@ -103,12 +139,18 @@ function saveFired(map: FiredMap): void {
 }
 
 export type FirePayload =
-  | { kind: 'reminder'; id: string; name: string; voice?: string; at: string }
-  | { kind: 'hourly'; hour: number; at: string }
+  | {
+      kind: 'reminder'
+      id: string
+      name: string
+      voice?: string
+      repeat: ReminderRepeat
+      hour: number
+      at: string
+    }
   | { kind: 'tab'; name: string; at: string }
 
 let timer: ReturnType<typeof setInterval> | null = null
-let lastHour = -1
 
 function pad(n: number): string {
   return String(n).padStart(2, '0')
@@ -124,16 +166,8 @@ export function startReminderScheduler(emit: (payload: FirePayload) => void): vo
     const hhmm = `${pad(now.getHours())}:${pad(now.getMinutes())}`
     const due = loadReminders().filter((r) => isReminderDue(r, now))
 
-    // 整点报时：只在第 0 分钟响一次。
-    // 如果这一分钟已经有用户自己的提醒（比如帮派资材每小时刷新），
-    // 就不再叠加一条“喝口水”，避免同一时刻两条语音打架。
-    if (now.getMinutes() === 0 && lastHour !== now.getHours()) {
-      lastHour = now.getHours()
-      if (due.length === 0) {
-        emit({ kind: 'hourly', hour: now.getHours(), at: hhmm })
-      }
-    }
-
+    // 整点喝水已经变成一条普通的“每小时”提醒，不再由主进程硬编码叠加。
+    // 用户可以在提醒页把它改名、改分钟、关闭或删除。
     const fired = loadFired()
     let changed = false
 
@@ -142,7 +176,15 @@ export function startReminderScheduler(emit: (payload: FirePayload) => void): vo
       if (fired[r.id] === stampKey) continue
       fired[r.id] = stampKey
       changed = true
-      emit({ kind: 'reminder', id: r.id, name: r.name || '提醒', voice: r.voice, at: hhmm })
+      emit({
+        kind: 'reminder',
+        id: r.id,
+        name: r.name || '提醒',
+        voice: r.voice,
+        repeat: r.repeat,
+        hour: now.getHours(),
+        at: hhmm
+      })
     }
 
     if (changed) saveFired(fired)

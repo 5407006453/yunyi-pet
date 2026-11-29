@@ -20,6 +20,10 @@ export type OcrScene = {
   notFor: string[]
   /** false = 待取证，UI 置灰不可点 */
   enabled: boolean
+  /** true = 暂未开发完成，设置页不展示；配置定义仍保留，便于后续开放 */
+  hidden?: boolean
+  /** 仅在这些服务器开放；不填表示时间服/畅玩服都开放 */
+  servers?: Array<'time' | 'free'>
   /** 位置约束：上半屏只识别 y < 0.55 的区域 */
   position?: 'upper-half'
 }
@@ -53,7 +57,7 @@ export const OCR_SCENES: OcrScene[] = [
     name: '封妖',
     window: 'chat',
     cropHint: '聊天窗口最新消息区；不要框右侧任务追踪栏',
-    keywords: ['封妖', '妖怪出现', '妖怪来了'],
+    keywords: ['封妖', '妖怪出现'],
     broadcast: '刷妖了',
     cooldownMs: 30_000,
     notFor: ['抓鬼任务', '摊位广告'],
@@ -68,7 +72,9 @@ export const OCR_SCENES: OcrScene[] = [
     broadcast: '夜叉出现',
     cooldownMs: 30_000,
     notFor: ['普通封妖小怪', '抓鬼任务'],
-    enabled: true
+    enabled: true,
+    /** 畅玩服夜叉玩法未开放，设置页只在时间服展示 */
+    servers: ['time']
   },
   {
     id: 'xingxiu',
@@ -90,9 +96,14 @@ export const OCR_SCENES: OcrScene[] = [
     broadcast: '有答题',
     cooldownMs: 30_000,
     notFor: ['战斗喊话', '摊位广告'],
-    enabled: true
+    enabled: true,
+    /** 答题功能尚未细化开发，设置页先隐藏，待后续开放 */
+    hidden: true
   }
 ]
+
+/** 设置页只展示已完成开发的场景；hidden 场景保留配置定义供后续开放。 */
+export const OCR_VISIBLE_SCENES: OcrScene[] = OCR_SCENES.filter((scene) => !scene.hidden)
 
 export function sceneWindowLabel(window: OcrSceneWindow): string {
   return window === 'chat' ? '聊天框' : '主画面'

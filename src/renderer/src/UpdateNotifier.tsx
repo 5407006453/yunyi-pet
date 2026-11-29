@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { UpdateStatus } from '../../shared/updates'
+import { shouldShowUpdateCard, type UpdateStatus } from '../../shared/updates'
 import {
   hasClip,
   playUpdateVoice,
@@ -25,8 +25,20 @@ export default function UpdateNotifier() {
   const [voiceSettingsReady, setVoiceSettingsReady] = useState(false)
 
   const installRequestedRef = useRef(false)
+  const installWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const spokenKeyRef = useRef<string | null>(null)
   const liveStatusReceivedRef = useRef(false)
+
+  const clearInstallWatchdog = (): void => {
+    if (installWatchdogRef.current) {
+      clearTimeout(installWatchdogRef.current)
+      installWatchdogRef.current = null
+    }
+  }
+
+  useEffect(() => {
+    return clearInstallWatchdog
+  }, [])
 
   // 语音设置只在挂载时读取一次，并跟随设置窗变更；更新播报不重复触发。
   useEffect(() => {
@@ -104,12 +116,14 @@ export default function UpdateNotifier() {
 
       if (next.phase === 'downloaded') {
         installRequestedRef.current = false
+        clearInstallWatchdog()
         setInstalling(false)
         setInstallError(null)
       }
 
       if (next.phase === 'error' && installRequestedRef.current) {
         installRequestedRef.current = false
+        clearInstallWatchdog()
         setInstalling(false)
         setInstallError(next.message)
       }
@@ -129,10 +143,10 @@ export default function UpdateNotifier() {
     playUpdateVoice(kind, voiceEnabled, voiceVolume)
   }, [status, voiceSettingsReady, voiceEnabled, voiceVolume])
 
-  // 设置窗里浮动卡片会占用右下角；出现卡片时给页脚预留空间，避免遮挡“检查更新”和结果文案。
+  // 设置窗里浮动卡片会占用右下角；只有卡片真实挂载时才给页脚预留空间，避免空状态留下底部空白。
   useEffect(() => {
     if (!IS_SETTINGS_WINDOW) return
-    const hasCard = Boolean(status && !dismissed)
+    const hasCard = shouldShowUpdateCard(status, dismissed)
     document.body.classList.toggle('has-update-notifier', hasCard)
     return () => document.body.classList.remove('has-update-notifier')
   }, [status, dismissed])
@@ -143,22 +157,35 @@ export default function UpdateNotifier() {
     installRequestedRef.current = true
     setInstallError(null)
     setInstalling(true)
+    clearInstallWatchdog()
+
+    // quitAndInstall 不会返回“是否成功”，若安装器没有接管，界面会一直停在遮罩上。
+    // 正常安装会在几秒内退出进程；15 秒仍未退出就恢复按钮并给出可操作的错误。
+    installWatchdogRef.current = setTimeout(() => {
+      installWatchdogRef.current = null
+      if (!installRequestedRef.current) return
+      installRequestedRef.current = false
+      setInstalling(false)
+      setInstallError('安装器没有在 15 秒内接管，请重新点击升级；若仍无反应，请关闭程序后手动运行安装包。')
+    }, 15_000)
 
     try {
       const result = await window.petApi.installUpdate()
       if (!result.ok) {
         installRequestedRef.current = false
+        clearInstallWatchdog()
         setInstalling(false)
         setInstallError(result.reason ?? '安装启动失败，请稍后重试')
       }
     } catch (error) {
       installRequestedRef.current = false
+      clearInstallWatchdog()
       setInstalling(false)
       setInstallError(error instanceof Error ? error.message : String(error))
     }
   }
 
-  const showCard = Boolean(status && !dismissed)
+  const showCard = shouldShowUpdateCard(status, dismissed)
   const availableVoiceReady = hasClip(UPDATE_VOICE_CLIPS.available)
   const readyVoiceReady = hasClip(UPDATE_VOICE_CLIPS.ready)
 
@@ -258,6 +285,25 @@ export default function UpdateNotifier() {
               </div>
             </>
           )}
+        </div>
+      )}
+
+      {installError && (!status || status.phase !== 'downloaded') && (
+        <div
+          className={`updateNotifier${IS_SETTINGS_WINDOW ? ' updateNotifierSettings' : ''}`}
+          role="alert"
+        >
+          <div className="updateNotifierTitle">升级启动失败</div>
+          <div className="updateNotifierDesc">{installError}</div>
+          <div className="updateNotifierActions">
+            <button
+              type="button"
+              className="updateNotifierBtn updateNotifierBtnGhost"
+              onClick={() => setInstallError(null)}
+            >
+              知道了
+            </button>
+          </div>
         </div>
       )}
 

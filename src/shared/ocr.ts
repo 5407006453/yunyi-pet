@@ -1,11 +1,47 @@
 /** 听市 OCR 的共享类型与纯函数：主进程、渲染层都从这里取，避免两套规则。 */
 
+import { findFengyaoLocation } from './ocrLocations'
+
 /** 多件 OCR 的默认处理方案：A 逐件确认 / B 批量确认；设置页统一读写。 */
 export type OcrMultiMode = 'A' | 'B'
 export const DEFAULT_OCR_MULTI_MODE: OcrMultiMode = 'A'
 export const OCR_MULTI_SETTING_KEY = 'ocr_multi_mode'
 export function normalizeOcrMultiMode(raw: string | null | undefined): OcrMultiMode {
   return raw === 'B' ? 'B' : 'A'
+}
+
+/** 封妖提醒方式：地点播报 / 简洁提醒；二选一，避免同一命中播两遍。 */
+export type OcrFengyaoAlertStyle = 'location' | 'generic'
+export const DEFAULT_OCR_FENGYAO_ALERT_STYLE: OcrFengyaoAlertStyle = 'location'
+export const OCR_FENGYAO_ALERT_STYLE_KEY = 'ocr_fengyao_alert_style'
+export function normalizeOcrFengyaoAlertStyle(
+  raw: string | null | undefined
+): OcrFengyaoAlertStyle {
+  return raw === 'generic' ? 'generic' : 'location'
+}
+
+/** 桌宠气泡字号：设置页可选，20px 是当前峰值上限。 */
+export const OCR_BUBBLE_FONT_SETTING_KEY = 'ocr_bubble_font_size'
+export const DEFAULT_OCR_BUBBLE_FONT_SIZE = 16
+export const OCR_BUBBLE_FONT_MIN = 12
+export const OCR_BUBBLE_FONT_MAX = 20
+export const OCR_BUBBLE_FONT_OPTIONS = [12, 14, 16, 18, 20] as const
+export function normalizeOcrBubbleFont(raw: string | null | undefined): number {
+  if (raw === null || raw === undefined || raw.trim() === '') return DEFAULT_OCR_BUBBLE_FONT_SIZE
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return DEFAULT_OCR_BUBBLE_FONT_SIZE
+  return Math.min(OCR_BUBBLE_FONT_MAX, Math.max(OCR_BUBBLE_FONT_MIN, Math.round(value)))
+}
+
+/** 封妖地点播报句：地点模式优先完整地名，简洁模式只说“有妖怪了”。 */
+export function buildFengyaoPhrase(
+  locations: string[],
+  style: OcrFengyaoAlertStyle = DEFAULT_OCR_FENGYAO_ALERT_STYLE
+): string {
+  if (style === 'generic') return '有妖怪了'
+  const names = [...new Set(locations.map((name) => name.trim()).filter(Boolean))]
+  if (names.length === 0) return '有妖怪了'
+  return `${names.join('、')}有妖怪了`
 }
 
 export type OcrRegion = {
@@ -170,41 +206,88 @@ function includesAlias(compact: string, alias: string): boolean {
 }
 
 /**
- * 同一行可能同时出现“蓬莱”和“仙岛”。
- * 这里按“最长匹配优先”只返回一个组，避免同一行播两遍。
+ * 同一段 OCR 文本可能同时出现“蓬莱”“北俱”“郊外”；
+ * 这里按组去重，地点组优先于“封妖/妖怪出现”这类场景词。
+ * 返回结果按分数降序，第一条可继续喂给 status.lastMatch。
  */
-export function findKeywordMatch(text: string, groups: OcrKeywordGroup[]): OcrMatch | null {
-  if (!text || groups.length === 0) return null
+export function findKeywordMatches(text: string, groups: OcrKeywordGroup[]): OcrMatch[] {
+  if (!text || groups.length === 0) return []
   const compact = compactText(text)
-  if (!compact) return null
+  if (!compact) return []
 
   const sourceLines = String(text)
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter(Boolean)
 
-  let best: { group: OcrKeywordGroup; alias: string; score: number; line: string } | null = null
+  const found = new Map<
+    string,
+    { group: OcrKeywordGroup; alias: string; score: number; line: string; location: string | null }
+  >()
 
   for (const group of groups) {
     for (const alias of group.aliases) {
       if (!includesAlias(compact, alias)) continue
-      const score = compactText(alias).length
-      if (best && score <= best.score) continue
 
+      const location = findFengyaoLocation(group.name) ?? findFengyaoLocation(alias)
+      const canonicalName = location?.name ?? group.name
+      // 地点名加 100 分：即使“妖怪出现”更长，也不能把地点抢成场景词。
+      const score = compactText(alias).length + (location ? 100 : 0)
       const line =
         sourceLines.find((l) => includesAlias(compactText(l), alias)) ??
-        sourceLines.find((l) => includesAlias(compact, group.name)) ??
-        group.name
+        sourceLines.find((l) => includesAlias(compact, canonicalName)) ??
+        canonicalName
 
-      best = { group, alias, score, line: line.slice(0, 220) }
+      const existing = found.get(canonicalName)
+      if (!existing || score > existing.score) {
+        found.set(canonicalName, {
+          group: { ...group, name: canonicalName },
+          alias,
+          score,
+          line: line.slice(0, 220),
+          location: location?.name ?? null
+        })
+      }
     }
   }
 
-  if (!best) return null
-  return {
-    group: best.group.name,
-    alias: best.alias,
-    line: best.line,
-    at: Date.now()
-  }
+  return [...found.values()]
+    .sort((a, b) => b.score - a.score || a.group.name.localeCompare(b.group.name, 'zh-CN'))
+    .map((entry) => ({
+      group: entry.group.name,
+      alias: entry.alias,
+      line: entry.line,
+      at: Date.now()
+    }))
+}
+
+/**
+ * 兼容旧调用：只取最优先的一条。
+ */
+export function findKeywordMatch(text: string, groups: OcrKeywordGroup[]): OcrMatch | null {
+  return findKeywordMatches(text, groups)[0] ?? null
+}
+
+/**
+ * 设置页“最近命中原文”：只保留含当前关键词/别名的行，最多 12 行。
+ * 原始 OCR 文本仍在 status.lastText 中，筛选只影响右侧展示。
+ */
+export function filterMatchedLines(
+  text: string,
+  groups: OcrKeywordGroup[],
+  maxLines = 12
+): string[] {
+  const aliases = groups.flatMap((group) => [group.name, ...group.aliases])
+  const compactAliases = aliases.map(compactText).filter(Boolean)
+  if (compactAliases.length === 0) return []
+  return String(text ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .filter((line) => {
+      const compact = compactText(line)
+      return compactAliases.some((alias) => alias.length > 0 && compact.includes(alias))
+    })
+    .slice(0, maxLines)
+    .map((line) => line.slice(0, 220))
 }

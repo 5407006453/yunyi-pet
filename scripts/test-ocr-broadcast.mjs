@@ -62,6 +62,8 @@ if (compiled.status !== 0) {
 
 const requireCjs = createRequire(import.meta.url)
 const broadcast = requireCjs(path.join(outDir, 'main', 'ocrBroadcast.js'))
+const ocr = requireCjs(path.join(outDir, 'shared', 'ocr.js'))
+const locations = requireCjs(path.join(outDir, 'shared', 'ocrLocations.js'))
 
 function match(group, alias, line) {
   return { group, alias, line, at: 0 }
@@ -100,7 +102,7 @@ ok('间隔 3 秒：拆成 2 批，播 2 次', () => {
   assert.equal(batches.length, 2)
   assert.equal(batches[0].items.length, 1)
   assert.equal(batches[1].items.length, 1)
-  assert.equal(batches[0].phrase, '刷妖了')
+  assert.equal(batches[0].phrase, '有妖怪了')
   assert.equal(batches[1].phrase, '夜叉出现')
 })
 
@@ -112,7 +114,7 @@ ok('同一场景连报 5 次：批内去重，只播 1 次', () => {
   const batches = broadcast.groupBroadcasts(events, { windowMs: 2_000, now: 1_000 })
   assert.equal(batches.length, 1)
   assert.equal(batches[0].items.length, 1)
-  assert.equal(batches[0].phrase, '刷妖了')
+  assert.equal(batches[0].phrase, '有妖怪了')
 })
 
 ok('合并句顺序：宝宝 > 封妖/夜叉/星宿 > 抓鬼 > 答题', () => {
@@ -128,6 +130,33 @@ ok('合并句顺序：宝宝 > 封妖/夜叉/星宿 > 抓鬼 > 答题', () => {
   assert.equal(batches[0].phrase, '抓宝宝、封妖、抓大小鬼、答题同时出现')
 })
 
+ok('地点模式：同一批多个简称合并为完整地名，只播一条', () => {
+  const events = [
+    { match: match('蓬莱仙岛', '蓬莱', '蓬莱：妖怪出现'), at: 0 },
+    { match: match('北俱芦洲', '北俱', '北俱：妖怪出现'), at: 100 },
+    { match: match('长寿郊外', '郊外', '郊外：妖怪出现'), at: 200 }
+  ]
+  const batches = broadcast.groupBroadcasts(events, { windowMs: 2_000, now: 1_000 })
+  assert.equal(batches.length, 1)
+  assert.equal(batches[0].items.length, 1)
+  assert.equal(batches[0].phrase, '蓬莱仙岛、北俱芦洲、长寿郊外有妖怪了')
+  assert.deepEqual(batches[0].items[0].locations, ['蓬莱仙岛', '北俱芦洲', '长寿郊外'])
+  assert.equal(batches[0].items[0].voice, '蓬莱仙岛')
+})
+
+ok('简洁模式：封妖只出通用句和通用音，不泄露地点', () => {
+  const events = [{ match: match('蓬莱仙岛', '蓬莱', '蓬莱：妖怪出现'), at: 0 }]
+  const batches = broadcast.groupBroadcasts(events, {
+    windowMs: 2_000,
+    now: 1_000,
+    alertStyle: 'generic'
+  })
+  assert.equal(batches.length, 1)
+  assert.equal(batches[0].phrase, '有妖怪了')
+  assert.equal(batches[0].items[0].voice, 'alert_generic')
+})
+
+
 ok('sceneId 冷却内不再播同一场景', () => {
   const events = [
     { match: match('封妖', '封妖', '封妖出现'), at: 0 },
@@ -141,6 +170,70 @@ ok('sceneId 冷却内不再播同一场景', () => {
   assert.equal(batches.length, 1)
   assert.equal(batches[0].items.length, 1)
   assert.equal(batches[0].items[0].sceneId, 'yacha')
+})
+
+ok('双服地点表：时间服 13 / 畅玩服 12，门派不进表，波月洞只在畅玩服', () => {
+  assert.equal(locations.fengyaoLocationsForServer('time').length, 13)
+  assert.equal(locations.fengyaoLocationsForServer('free').length, 12)
+  assert.equal(locations.canonicalFengyaoName('盘丝洞'), null)
+  assert.equal(locations.canonicalFengyaoName('女儿国'), null)
+  assert.equal(locations.canonicalFengyaoName('波月'), '波月洞')
+  assert.equal(locations.defaultFengyaoGroups('time').includes('柳林坡'), true)
+  assert.equal(locations.defaultFengyaoGroups('time').includes('波月洞'), false)
+  assert.equal(locations.defaultFengyaoGroups('free').includes('波月洞'), true)
+  assert.equal(locations.defaultFengyaoGroups('free').includes('柳林坡'), false)
+})
+
+ok('多地点命中：蓬莱/北俱/郊外同时出现时全部识别，顺序不丢', () => {
+  const groups = ocr.parseKeywordGroups(locations.defaultFengyaoGroups('time'))
+  const matches = ocr.findKeywordMatches('蓬莱 北俱 郊外有妖怪了', groups)
+  const names = matches.map((item) => item.group)
+  assert.equal(names.includes('蓬莱仙岛'), true)
+  assert.equal(names.includes('北俱芦洲'), true)
+  assert.equal(names.includes('长寿郊外'), true)
+})
+
+ok('最近命中原文只保留含关键字行', () => {
+  const groups = ocr.parseKeywordGroups(locations.defaultFengyaoGroups('time'))
+  const lines = ocr.filterMatchedLines(
+    '队伍集合\n蓬莱：妖怪出现\n长安城有人摆摊\n郊外：妖怪出现',
+    groups
+  )
+  assert.deepEqual(lines, ['蓬莱：妖怪出现', '郊外：妖怪出现'])
+})
+
+ok('补全地点：旧组合别名“郊外北俱”被移除，门派不写回', () => {
+  const merged = locations.mergeFengyaoGroups(
+    '郊外北俱\n郊外北俱=郊外,北俱\n封妖=封妖\n盘丝洞=盘丝\n女儿国=女儿',
+    'time'
+  )
+  assert.equal(merged.includes('郊外北俱'), false)
+  assert.equal(merged.includes('盘丝洞'), false)
+  assert.equal(merged.includes('女儿国'), false)
+  assert.equal(merged.includes('封妖=封妖'), true)
+  assert.equal(merged.includes('蓬莱仙岛=蓬莱,仙岛,蓬莱仙岛'), true)
+  const timeMerged = locations.mergeFengyaoGroups('波月洞=波月,波月洞', 'time')
+  assert.equal(timeMerged.includes('波月洞'), false)
+  assert.equal(timeMerged.includes('柳林坡'), true)
+})
+
+ok('14 个封妖地点语音文件都已存在且非空', () => {
+  const voiceDir = path.join(root, 'src', 'renderer', 'src', 'assets', 'voice')
+  for (const location of locations.OCR_FENGYAO_LOCATIONS) {
+    const file = path.join(voiceDir, `${location.voice}.wav`)
+    assert.equal(fs.existsSync(file), true, `${location.name} 缺 ${location.voice}.wav`)
+    assert.equal(fs.statSync(file).size > 1000, true, `${location.name} 语音为空`)
+  }
+  assert.equal(fs.existsSync(path.join(voiceDir, 'alert_generic.wav')), true)
+})
+
+ok('气泡字号：未设置回 16，低于 12/高于 20 收敛到峰值区间', () => {
+  assert.equal(ocr.normalizeOcrBubbleFont(null), 16)
+  assert.equal(ocr.normalizeOcrBubbleFont(undefined), 16)
+  assert.equal(ocr.normalizeOcrBubbleFont(''), 16)
+  assert.equal(ocr.normalizeOcrBubbleFont('10'), 12)
+  assert.equal(ocr.normalizeOcrBubbleFont('28'), 20)
+  assert.equal(ocr.normalizeOcrBubbleFont('18'), 18)
 })
 
 console.log(`\nOCR_BROADCAST_PASSED=${passed}`)

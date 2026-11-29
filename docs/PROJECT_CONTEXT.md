@@ -1,7 +1,7 @@
 # PROJECT_CONTEXT · 梦幻云驿阁桌宠全局基线
 
 > 文档地位：本项目后续所有开发的**唯一全局上下文基准**。
-> 最后校准：2026-11-28
+> 最后校准：2026-11-29
 > 适用范围：`梦幻云驿阁桌宠`（Electron 本地端）+ 未来与 `myzxqy.net` Web 云端账本的数据协同。
 > 冲突处理：本文与旧版方案冲突时，以本文为准；本文未覆盖的细节，回到对应专项文档。
 
@@ -346,6 +346,7 @@ PRIMARY KEY (server_type, item_key)
 - **OCR 编码实现：已接入**三条入口（截图 / 剪贴板 / 拖拽），Windows OCR 优先、Tesseract 兜底。
 - **OCR 多件方案：已落地（0.2.3 源码）**。单件识别后自动回填；多件新增 A 逐件确认 / B 批量确认，设置项 `app_settings.ocr_multi_mode`，缺省与异常值统一回落 A；设置页与速记框共用该设置，速记框临时切换不改全局默认。
 - **识别与监控：已重排并落地**「窗口类型 → 框选区域 / 预览 → 关键词 chip → 监控状态 → 播报音色 → 折叠高级区」；宝宝场景走上半屏 `y<0.55` 裁剪、冷却 60 秒；连续 3 帧内容哈希相同判为静止帧并跳过播报。**但真机游戏窗口识别与播报仍零证据**（现有证据都是静态 PNG 当截源）。
+- **封妖提醒双服（0.3.5-beta 源码，2026-11-29）**：新增「③ 封妖提醒」地点播报 / 简洁提醒互斥；气泡字号 12–20px 可选；时间服 13 / 畅玩服 12 地点表与 14 条地点语音；关键词组自动补全并按简称归一；右侧只显示含关键词行。尚未 Commit/Push、未重新打安装包。
 - **真实 OCR 准确率**：4 张真实截图实测（见 `docs/OCR_真实截图准确率报告_2026-11-25.md`）；物品名有提取价值，等级数字不可依赖，产品按“名称优先、属性手选”执行。
 - **打包：0.2.2 已出包**（`dist/YunyiPet-Setup-0.2.2.exe` 173.8MB，卖出从库存选）。0.2.1 的**干净机器验收已完成（2026-11-27 站长实测）**：全新环境安装 → 网页版用户名 `ceshi` 登录成功 → 同步成功。0.2.0 遗留的「装完云同步静默失效」与「只认邮箱登录」两个阻断项均已消除。代码签名未做（需企业资质，内测走「未知发布者→仍要运行」）。
 - **0.2.3 源码状态**：OCR 多件方案与账号页脱敏已写入源码并完成 `typecheck`、全量单测、`build`；该版本随后被 `0.3.0-beta` 封板包覆盖，安装包状态以 2026-11-28 条目为准。
@@ -391,6 +392,7 @@ PRIMARY KEY (server_type, item_key)
 
 | 2026-11-28 | **electron-updater 与 GitHub Releases（0.3.1-beta）**：新增 `src/shared/updates.ts`、`src/main/updater.ts`、`src/renderer/src/UpdateNotifier.tsx`，接入静默检查、自动下载、进度、完成对话框与重启安装；GitHub owner/repo 为 `5407006453/yunyi-pet`，Pre-release 已发布。0.3.1 同时包含快速记账 ESC 修复；详见 `docs/11_更新日志_0.3.1-beta_electron-updater_2026-11-28.md` 与 `docs/12_下次发版SOP_傻瓜式_2026-11-28.md` |
 | 2026-11-28 | **D-021 第三方截图误触发与 OCR 关闭链路修复（源码未发布）**：删除后台剪贴板 700ms 轮询和设置开关副作用，改为截图按钮/拖拽/显式粘贴三入口；OCR 面板补取消/关闭按钮，速记窗补鼠标 `×`，ESC 分层并通过 `ocrRunId` 作废迟到结果。隔离 CDP 回归 `CLIPBOARD_CLOSE_REGRESSION_PASSED`；证据见 `docs/证据_第三方截图误触发_2026-11-28/`，等待 `0.3.2-beta` 打包发布 |
+| 2026-11-29 | **封妖提醒双服与语音补全（0.3.5-beta 源码，未提交）**：新增 `src/shared/ocrLocations.ts` 双服地点表；`ocr_fengyao_alert_style` 地点/简洁互斥，`ocr_bubble_font_size` 12–20px 默认 16；14 个地点语音资产补齐；`findKeywordMatches` 多地点匹配与简称归一；右侧原文只显示命中行。`typecheck`、`test:unit`、`build` 通过；详见 `docs/14_更新日志_0.3.5-beta_封妖提醒双服_2026-11-29.md` |
 | 2026-11-28 | **更新完成后 Release Notes 弹窗（0.3.2-beta 源码）**：新增 `src/shared/releaseNotes.ts`、`src/main/releaseNotesStore.ts`、`src/main/releaseNotesWindow.ts`、`src/main/releaseNotesIpc.ts`、`src/renderer/src/ReleaseNotesView.tsx`；下载完成缓存 Release Notes，启动时比较版本并打开独立窗口，确认后写 `last_run_version` 并清缓存。纯文本渲染避免 XSS，新增 12 项单测；`test:unit`、`typecheck`、`build` 通过，等待打包与真实增量更新验证 |
 
 ### 10.1 快记窗拖动实现口径

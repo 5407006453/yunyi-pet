@@ -4,13 +4,20 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent
 } from 'react'
-import { AI_ALERT_VOICE_NAME, playAiAlert, playVoice } from './voice'
+import { AI_ALERT_VOICE_NAME, TITLE_VOICE_CLIPS, playAiAlert, playVoice } from './voice'
 import { petSkinList } from './pet-config'
+import {
+  USER_TITLE_MAX_LEN,
+  USER_TITLE_PRESETS,
+  normalizeUserTitle,
+  parseUserTitles,
+  withUserTitle
+} from './userTitle'
 import type { InventoryRow, OnlineStats, Reminder, TradeRow, TradeSide, TradeSummary } from './env'
 import type { LoginResult, WebAuthConfig, WebAuthStatus } from '../../shared/webAuth'
 import type { SyncRunResult, SyncStats, SyncStatus } from '../../shared/sync'
 import { readActiveServer, writeActiveServer } from './serverStore'
-import { serverLabel, type ServerType } from '../../shared/parse/serverType'
+import { normalizeServerType, serverLabel, type ServerType } from '../../shared/parse/serverType'
 import { formatMoney, formatFeeRate } from '../../shared/parse/money'
 import type {
   OcrMonitoredWindow,
@@ -22,16 +29,49 @@ import type {
 } from '../../shared/ocr'
 import {
   DEFAULT_OCR_MULTI_MODE,
+  DEFAULT_OCR_FENGYAO_ALERT_STYLE,
   OCR_MULTI_SETTING_KEY,
+  OCR_FENGYAO_ALERT_STYLE_KEY,
+  OCR_BUBBLE_FONT_SETTING_KEY,
+  OCR_BUBBLE_FONT_OPTIONS,
   normalizeOcrMultiMode,
-  type OcrMultiMode
+  normalizeOcrFengyaoAlertStyle,
+  normalizeOcrBubbleFont,
+  filterMatchedLines,
+  parseKeywordGroups,
+  type OcrMultiMode,
+  type OcrFengyaoAlertStyle
 } from '../../shared/ocr'
+import {
+  defaultFengyaoGroups,
+  fengyaoLocationsForServer,
+  mergeFengyaoGroups,
+  findFengyaoLocation
+} from '../../shared/ocrLocations'
 import { OCR_DROP_SUB, OCR_DROP_TITLE, OCR_SCOPE_NOTE } from '../../shared/ocrCopy'
-import { OCR_SCENES, type OcrScene } from '../../config/ocrScenes'
+import { OCR_SCENES, OCR_VISIBLE_SCENES, type OcrScene } from '../../config/ocrScenes'
 
 function groupLineName(line: string): string {
   const index = line.indexOf('=')
   return (index < 0 ? line : line.slice(0, index)).trim()
+}
+
+/** 地点表补全只处理地点行；已启用的场景组必须原样保留，避免重载后场景被清掉。 */
+function mergeGroupsKeepingScenes(existing: string, server: ServerType): string {
+  const sceneLines = existing
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .filter((line) => Boolean(sceneForGroupLine(line)))
+  const merged = mergeFengyaoGroups(existing, server)
+  const mergedNames = new Set(
+    merged
+      .split(/\r?\n/)
+      .map((line) => groupLineName(line))
+      .filter(Boolean)
+  )
+  const missingScenes = sceneLines.filter((line) => !mergedNames.has(groupLineName(line)))
+  return [...(merged ? merged.split(/\r?\n/) : []), ...missingScenes].join('\n')
 }
 
 /** 登录失败文案：配置类错误只提示“服务不可用”，不回显环境、地址或密钥细节。 */
@@ -55,7 +95,7 @@ const SKINS = petSkinList()
 
 const DAY_LABEL = ['日', '一', '二', '三', '四', '五', '六']
 const DEFAULT_PROCESSES = 'my.exe,梦幻西游.exe,xyq.exe,xyqfree.exe'
-const DEFAULT_OCR_GROUPS = '蓬莱仙岛=蓬莱,仙岛'
+const DEFAULT_OCR_GROUPS = defaultFengyaoGroups('time')
 /** 多窗口监测时，每个额外窗口的本地估算内存；第一批只给估算口径，不做精确采样。 */
 const ESTIMATED_WINDOW_MEMORY_MB = 18
 
@@ -64,9 +104,62 @@ const SETTINGS_TABS = [
   { id: 'ocr', label: '识别与监控' },
   { id: 'tools', label: '提醒与工具' },
   { id: 'account', label: '账号与云同步' },
-  { id: 'companion', label: '小驿与语音' }
+  { id: 'companion', label: '小驿设置' }
 ] as const
 type SettingsTab = (typeof SETTINGS_TABS)[number]['id']
+type OcrSubTab = 'scene' | 'item'
+type OcrRegionHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
+type RegionDragMode = 'draw' | 'move' | OcrRegionHandle
+type RegionDragState = {
+  mode: RegionDragMode
+  startX: number
+  startY: number
+  startRegion: OcrRegion | null
+  active: boolean
+}
+
+const MIN_REGION_SIZE = 0.02
+const OCR_PRESET_OLD_KEY = 'ocr_preset_old_2026_11_29'
+const OCR_PRESET_NEW_KEY = 'ocr_preset_new_2026_11_29'
+const OCR_PRESET_ACTIVE_KEY = 'ocr_preset_active_2026_11_29'
+const OCR_PRESET_OLD_NAME = '旧版 · 主界面 + 聊天窗口（2026-11-29）'
+const OCR_PRESET_NEW_NAME = '新版 · 单一截图源（2026-11-29）'
+const OCR_PRESET_SETTING_KEYS = [
+  'ocr_source_type',
+  'ocr_source_id',
+  'ocr_source_name',
+  'ocr_region',
+  'ocr_groups',
+  'ocr_interval_ms',
+  'ocr_monitor_scope',
+  'ocr_monitored_windows',
+  'ocr_background_broadcast',
+  'ocr_name_evidence',
+  'ocr_location_server',
+  OCR_FENGYAO_ALERT_STYLE_KEY,
+  OCR_BUBBLE_FONT_SETTING_KEY,
+  OCR_MULTI_SETTING_KEY
+] as const
+
+type OcrPresetSnapshot = {
+  name: string
+  savedAt: string
+  settings: Record<string, string>
+}
+
+async function readOcrPresetSnapshot(name: string): Promise<OcrPresetSnapshot> {
+  const settings: Record<string, string> = {}
+  for (const key of OCR_PRESET_SETTING_KEYS) {
+    settings[key] = (await window.petApi.getSetting(key)) ?? ''
+  }
+  return { name, savedAt: new Date().toISOString(), settings }
+}
+
+async function applyOcrPresetSnapshot(snapshot: OcrPresetSnapshot): Promise<void> {
+  for (const key of OCR_PRESET_SETTING_KEYS) {
+    await window.petApi.setSetting(key, snapshot.settings[key] ?? '')
+  }
+}
 
 function syncStatusText(status: SyncStatus): string {
   if (status === 'synced') return '已同步'
@@ -144,14 +237,22 @@ export default function SettingsView() {
   const [appInfo, setAppInfo] = useState<{ version: string; electron: string; platform: string } | null>(
     null
   )
-  const [updateCheckBusy, setUpdateCheckBusy] = useState(false)
-  const [updateCheckMsg, setUpdateCheckMsg] = useState('')
   const [diagnosticBusy, setDiagnosticBusy] = useState(false)
   const [diagnosticMsg, setDiagnosticMsg] = useState('')
   const [diagnosticOk, setDiagnosticOk] = useState(true)
   const [petSide, setPetSide] = useState<'left' | 'right'>('right')
   const [petSkin, setPetSkin] = useState<string>('xiaoyi')
   const [skinMsg, setSkinMsg] = useState('')
+  /** 小驿对用户的称呼：当前一个 + 自定义快捷列表 */
+  const [userTitle, setUserTitle] = useState('')
+  const [userTitles, setUserTitles] = useState<string[]>([...USER_TITLE_PRESETS])
+  const [titleDraft, setTitleDraft] = useState('')
+  const [titleMsg, setTitleMsg] = useState('')
+  /** 场景切换确认：用应用内弹窗替代 Windows 原生 confirm */
+  const [sceneSwitchConfirm, setSceneSwitchConfirm] = useState<{
+    scene: OcrScene
+    previousLabel: string
+  } | null>(null)
   const [procs, setProcs] = useState(DEFAULT_PROCESSES)
   const [dbReady, setDbReady] = useState<boolean | null>(null)
   const [trades, setTrades] = useState<TradeRow[]>([])
@@ -238,6 +339,8 @@ export default function SettingsView() {
 
   const [ocrWindows, setOcrWindows] = useState<OcrWindowInfo[]>([])
   const [ocrListOpen, setOcrListOpen] = useState(false)
+  /** 识别与监控内部的二级页签：场景识别 / 物品识别 */
+  const [ocrSubTab, setOcrSubTab] = useState<OcrSubTab>('scene')
   const [ocrSource, setOcrSource] = useState<{
     id: string
     name: string
@@ -257,6 +360,17 @@ export default function SettingsView() {
   const [ocrWindowType, setOcrWindowType] = useState<'chat' | 'main'>('main')
   /** 多件识别默认方案：A 逐件 / B 批量，默认 A；速记框读同一个设置 */
   const [ocrMultiMode, setOcrMultiMode] = useState<OcrMultiMode>(DEFAULT_OCR_MULTI_MODE)
+  /** 封妖提醒方式：地点播报 / 简洁提醒，二选一 */
+  const [ocrAlertStyle, setOcrAlertStyle] = useState<OcrFengyaoAlertStyle>(
+    DEFAULT_OCR_FENGYAO_ALERT_STYLE
+  )
+  /** 桌宠气泡字号：设置页可选，20px 为峰值上限 */
+  const [bubbleFont, setBubbleFont] = useState(16)
+  /** 当前查看/补全的封妖地点表；只影响设置页，不切数据账本 */
+  const [ocrLocationServer, setOcrLocationServer] = useState<ServerType>(readActiveServer())
+  const [ocrPresetActive, setOcrPresetActive] = useState<'new' | 'old'>('new')
+  const [ocrPresetBusy, setOcrPresetBusy] = useState(false)
+  const [ocrPresetMsg, setOcrPresetMsg] = useState('')
   const [monitoredWindows, setMonitoredWindows] = useState<OcrMonitoredWindow[]>([])
   const [chipFlashId, setChipFlashId] = useState<string | null>(null)
   const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -266,7 +380,10 @@ export default function SettingsView() {
   const [hotkeyMsg, setHotkeyMsg] = useState('')
   const [hotkeyOk, setHotkeyOk] = useState(true)
   const previewRef = useRef<HTMLDivElement | null>(null)
-  const selectStart = useRef<{ x: number; y: number; active: boolean } | null>(null)
+  const regionDrag = useRef<RegionDragState | null>(null)
+  const windowScanRef = useRef(0)
+  const ocrGroupsDirtyRef = useRef(false)
+  const ocrUserTouchedRef = useRef(false)
 
   /* ---------------- 设置页 Tab：纯 UI 状态，不参与任何业务数据 ---------------- */
   const [activeTab, setActiveTab] = useState<SettingsTab>('dashboard')
@@ -406,6 +523,8 @@ export default function SettingsView() {
       setVoiceOn(vOn === null ? true : vOn === '1')
       const vVol = await window.petApi.getSetting('voice_volume')
       if (vVol !== null && Number(vVol) > 0) setVoiceVol(Math.min(1, Number(vVol)))
+      setUserTitle(normalizeUserTitle(await window.petApi.getSetting('pet_user_title')))
+      setUserTitles(parseUserTitles(await window.petApi.getSetting('pet_user_titles')))
       try {
         setAppInfo(await window.petApi.getAppInfo())
       } catch {
@@ -427,9 +546,49 @@ export default function SettingsView() {
       } catch {
         setOcrFileDebug(null)
       }
-      if (st.sourceId) setOcrSource({ id: st.sourceId, name: st.sourceName })
+      if (st.sourceId) {
+        setOcrSource({ id: st.sourceId, name: st.sourceName })
+        try {
+          setOcrPreview(await window.petApi.previewOcrWindow(st.sourceId))
+        } catch {
+          // 窗口可能已最小化或被遮挡；保留已选源，提示用户重新选择即可
+        }
+      }
       if (st.region) setOcrRegion(st.region)
-      setOcrGroups((await window.petApi.getSetting('ocr_groups')) || DEFAULT_OCR_GROUPS)
+
+      // 第一次进入新版设置页时，先把改动前的 OCR 配置完整快照下来。
+      // 这份快照只用于“旧版/新版识别方案”切换，不会在未确认时恢复。
+      const oldBackupRaw = await window.petApi.getSetting(OCR_PRESET_OLD_KEY)
+      if (!oldBackupRaw) {
+        const snapshot = await readOcrPresetSnapshot(OCR_PRESET_OLD_NAME)
+        await window.petApi.setSetting(OCR_PRESET_OLD_KEY, JSON.stringify(snapshot))
+        setOcrPresetMsg(`已保存旧版设置：${OCR_PRESET_OLD_NAME}`)
+      }
+      const presetActiveRaw = await window.petApi.getSetting(OCR_PRESET_ACTIVE_KEY)
+      setOcrPresetActive(presetActiveRaw === 'old' ? 'old' : 'new')
+
+      const locationServerRaw = await window.petApi.getSetting('ocr_location_server')
+      const locationServer = normalizeServerType(locationServerRaw || readActiveServer())
+      setOcrLocationServer(locationServer)
+      setOcrAlertStyle(
+        normalizeOcrFengyaoAlertStyle(
+          await window.petApi.getSetting(OCR_FENGYAO_ALERT_STYLE_KEY)
+        )
+      )
+      setBubbleFont(
+        normalizeOcrBubbleFont(await window.petApi.getSetting(OCR_BUBBLE_FONT_SETTING_KEY))
+      )
+      const storedGroups = await window.petApi.getSetting('ocr_groups')
+      const sourceGroups =
+        storedGroups && storedGroups.trim() !== '' ? storedGroups : defaultFengyaoGroups(locationServer)
+      const initialGroups = mergeGroupsKeepingScenes(sourceGroups, locationServer)
+      // 用户可能在设置加载完成前就点了场景；此时以用户刚写入的值为准，避免被旧值覆盖。
+      if (!ocrUserTouchedRef.current) {
+        setOcrGroups(initialGroups)
+        if (storedGroups !== initialGroups) {
+          void window.petApi.setSetting('ocr_groups', initialGroups)
+        }
+      }
       const interval = await window.petApi.getSetting('ocr_interval_ms')
       if (interval && Number(interval) >= 500) setOcrInterval(Number(interval))
       const scopeRaw = (await window.petApi.getSetting('ocr_monitor_scope')) ?? st.scope ?? 'single'
@@ -476,6 +635,41 @@ export default function SettingsView() {
   useEffect(() => {
     window.petApi.onOcrUpdate((next) => setOcrStatus(next))
   }, [])
+
+  useEffect(() => {
+    if (server !== 'free') return
+    const lines = ocrGroups
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    if (!lines.some((line) => groupLineName(line) === '夜叉')) return
+    const nextGroups = lines.filter((line) => groupLineName(line) !== '夜叉').join('\n')
+    setOcrGroups(nextGroups)
+    void window.petApi.setSetting('ocr_groups', nextGroups)
+    setOcrMsg('畅玩服不启用夜叉 OCR，已移除夜叉关键词组。')
+  }, [server, ocrGroups])
+
+  // 地点服与关键词组可能来自旧快照：自动剔除另一服专属地点并补回当前服地点。
+  useEffect(() => {
+    const allowed = new Set(fengyaoLocationsForServer(ocrLocationServer).map((item) => item.name))
+    const lines = ocrGroups
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    const present = new Set(
+      lines
+        .map((line) => findFengyaoLocation(groupLineName(line))?.name)
+        .filter((name): name is string => Boolean(name))
+    )
+    const hasStale = [...present].some((name) => !allowed.has(name))
+    const hasMissing = [...allowed].some((name) => !present.has(name))
+    if (!hasStale && !hasMissing) return
+    const nextGroups = mergeGroupsKeepingScenes(ocrGroups, ocrLocationServer)
+    if (nextGroups === ocrGroups) return
+    setOcrGroups(nextGroups)
+    void window.petApi.setSetting('ocr_groups', nextGroups)
+    setOcrMsg(`已按${serverLabel(ocrLocationServer)}校正封妖地点表。`)
+  }, [ocrLocationServer, ocrGroups])
 
   // 入账成功后设置页即时刷新流水（不必等 10 秒轮询）
   useEffect(() => {
@@ -566,26 +760,34 @@ export default function SettingsView() {
   const remove = (id: string) => persist(reminders.filter((r) => r.id !== id))
 
   const refreshWindows = async () => {
+    const requestId = windowScanRef.current + 1
+    windowScanRef.current = requestId
     setOcrBusy(true)
     setOcrMsg('正在扫描窗口…独立聊天窗口需要约 2–4 秒，扫到后会加进列表。')
     try {
       const list = await window.petApi.listOcrWindows()
+      if (windowScanRef.current !== requestId) return
       setOcrWindows(list)
       setOcrMsg('')
       setOcrListOpen(true)
     } catch (err) {
+      if (windowScanRef.current !== requestId) return
       setOcrMsg(`窗口列表读取失败：${(err as Error).message}`)
     } finally {
-      setOcrBusy(false)
+      if (windowScanRef.current === requestId) setOcrBusy(false)
     }
   }
 
   const chooseWindow = async (win: OcrWindowInfo) => {
-    const nextRegion =
+    windowScanRef.current += 1
+    const sameSource = ocrSource?.id === win.id
+    const defaultRegion =
       win.kind === 'native'
         ? { x: 0, y: 0.78, w: 1, h: 0.18 }
         : null
+    const nextRegion = sameSource && ocrRegion ? { ...ocrRegion } : defaultRegion
     const sourceType = win.kind === 'native' ? 'chat' : 'main'
+    setOcrListOpen(false)
     setOcrSource({ id: win.id, name: win.name, kind: win.kind })
     setOcrWindowType(sourceType)
     setOcrPreview(null)
@@ -595,7 +797,6 @@ export default function SettingsView() {
     void window.petApi.setSetting('ocr_source_id', win.id)
     void window.petApi.setSetting('ocr_source_name', win.name)
     void window.petApi.setSetting('ocr_region', nextRegion ? JSON.stringify(nextRegion) : '')
-    setOcrListOpen(false)
     setOcrBusy(true)
     setOcrMsg('')
     try {
@@ -611,6 +812,7 @@ export default function SettingsView() {
     } catch (err) {
       setOcrMsg(`预览失败：${(err as Error).message}`)
     } finally {
+      setOcrListOpen(false)
       setOcrBusy(false)
     }
   }
@@ -637,6 +839,26 @@ export default function SettingsView() {
     setOcrMsg('已清空框选。请重新框聊天窗口里的最新消息区，不要框任务追踪栏。')
   }
 
+  const clearSource = async () => {
+    if (!ocrSource || ocrBusy) return
+    setOcrBusy(true)
+    setOcrMsg('')
+    try {
+      await window.petApi.clearOcrSource()
+      setOcrSource(null)
+      setOcrPreview(null)
+      setOcrCrop(null)
+      setOcrRegion(null)
+      setOcrListOpen(false)
+      void window.petApi.setSetting('ocr_source_type', '')
+      setOcrMsg('已清除截图源。请重新点「选择截图源」选择游戏窗口或独立聊天窗口。')
+    } catch (err) {
+      setOcrMsg(`清除截图源失败：${(err as Error).message}`)
+    } finally {
+      setOcrBusy(false)
+    }
+  }
+
   const setOcrWindowTypePersist = (next: 'chat' | 'main'): void => {
     setOcrWindowType(next)
     void window.petApi.setSetting('ocr_source_type', next)
@@ -648,22 +870,71 @@ export default function SettingsView() {
     tip(next === 'A' ? '已设为默认 A：多件逐件确认' : '已设为默认 B：多件批量确认')
   }
 
-  const applyScene = (scene: OcrScene): void => {
-    if (!scene.enabled) return
+  const setOcrAlertStylePersist = (next: OcrFengyaoAlertStyle): void => {
+    setOcrAlertStyle(next)
+    void window.petApi.setSetting(OCR_FENGYAO_ALERT_STYLE_KEY, next)
+    setOcrMsg(next === 'location' ? '封妖提醒：地点播报' : '封妖提醒：简洁提醒')
+  }
+
+  const setBubbleFontPersist = (next: number): void => {
+    const value = normalizeOcrBubbleFont(String(next))
+    setBubbleFont(value)
+    void window.petApi.setSetting(OCR_BUBBLE_FONT_SETTING_KEY, String(value))
+  }
+
+  const setOcrLocationServerPersist = (next: ServerType): void => {
+    ocrUserTouchedRef.current = true
+    setOcrLocationServer(next)
+    void window.petApi.setSetting('ocr_location_server', next)
+    const nextGroups = mergeGroupsKeepingScenes(ocrGroups, next)
+    setOcrGroups(nextGroups)
+    void window.petApi.setSetting('ocr_groups', nextGroups)
+    tip(next === 'free' ? '已切换到畅玩服地点表' : '已切换到时间服地点表')
+  }
+
+  const applyFengyaoLocationTable = (): void => {
+    ocrUserTouchedRef.current = true
+    const nextGroups = mergeGroupsKeepingScenes(ocrGroups, ocrLocationServer)
+    setOcrGroups(nextGroups)
+    void window.petApi.setSetting('ocr_groups', nextGroups)
+    tip(`已补全${serverLabel(ocrLocationServer)}封妖地点`)
+  }
+
+  const switchOcrPreset = async (target: 'new' | 'old'): Promise<void> => {
+    if (ocrPresetBusy || target === ocrPresetActive) return
+    setOcrPresetBusy(true)
+    setOcrPresetMsg('正在切换识别方案…')
+    try {
+      if (target === 'old') {
+        const current = await readOcrPresetSnapshot(OCR_PRESET_NEW_NAME)
+        await window.petApi.setSetting(OCR_PRESET_NEW_KEY, JSON.stringify(current))
+        const oldRaw = await window.petApi.getSetting(OCR_PRESET_OLD_KEY)
+        if (!oldRaw) throw new Error('旧版备份不存在')
+        const snapshot = JSON.parse(oldRaw) as OcrPresetSnapshot
+        await applyOcrPresetSnapshot(snapshot)
+      } else {
+        const current = await readOcrPresetSnapshot(OCR_PRESET_OLD_NAME)
+        await window.petApi.setSetting(OCR_PRESET_OLD_KEY, JSON.stringify(current))
+        const newRaw = await window.petApi.getSetting(OCR_PRESET_NEW_KEY)
+        if (!newRaw) throw new Error('新版备份不存在，请先切换一次旧版')
+        const snapshot = JSON.parse(newRaw) as OcrPresetSnapshot
+        await applyOcrPresetSnapshot(snapshot)
+      }
+      await window.petApi.setSetting(OCR_PRESET_ACTIVE_KEY, target)
+      setOcrPresetMsg(target === 'old' ? '已切到旧版识别配置，正在刷新…' : '已切到新版识别配置，正在刷新…')
+      window.setTimeout(() => window.location.reload(), 600)
+    } catch (err) {
+      setOcrPresetMsg(`切换失败：${(err as Error).message}`)
+      setOcrPresetBusy(false)
+    }
+  }
+
+  const commitScene = (scene: OcrScene): void => {
+    ocrUserTouchedRef.current = true
     const existingLines = ocrGroups
       .split(/\r?\n/)
       .map((s) => s.trim())
       .filter(Boolean)
-    const existingSceneNames = existingLines
-      .map((line) => sceneForGroupLine(line)?.name)
-      .filter((name): name is string => Boolean(name))
-
-    if (existingSceneNames.length > 0 && !existingSceneNames.includes(scene.name)) {
-      const label = existingSceneNames.join('、')
-      const confirmed = window.confirm(`已启用「${label}」，切换为「${scene.name}」会关闭 ${label}。继续？`)
-      if (!confirmed) return
-    }
-
     const kept = existingLines.filter((line) => !OCR_SCENES.some((item) => item.name === groupLineName(line)))
     const nextGroups = [...kept, `${scene.name}=${scene.keywords.join(',')}`]
     setOcrGroups(nextGroups.join('\n'))
@@ -678,6 +949,30 @@ export default function SettingsView() {
     }, 3000)
   }
 
+  const applyScene = (scene: OcrScene): void => {
+    if (!scene.enabled || scene.hidden) return
+    if (scene.servers && !scene.servers.includes(server)) {
+      tip(`「${scene.name}」当前服务器未开放`)
+      return
+    }
+    const existingLines = ocrGroups
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const existingSceneNames = existingLines
+      .map((line) => sceneForGroupLine(line)?.name)
+      .filter((name): name is string => Boolean(name))
+
+    if (existingSceneNames.length > 0 && !existingSceneNames.includes(scene.name)) {
+      setSceneSwitchConfirm({
+        scene,
+        previousLabel: existingSceneNames.join('、')
+      })
+      return
+    }
+    commitScene(scene)
+  }
+
   const groupLines = ocrGroups
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -685,8 +980,39 @@ export default function SettingsView() {
   const activeScenes = groupLines
     .map((line) => sceneForGroupLine(line))
     .filter((scene): scene is OcrScene => Boolean(scene))
+  const visibleScenes = OCR_VISIBLE_SCENES.filter(
+    (scene) => !scene.servers || scene.servers.includes(server)
+  )
   const customGroupCount = Math.max(0, groupLines.length - activeScenes.length)
   const monitoringLabel = activeScenes.map((scene) => scene.name).join('、')
+  const fengyaoActive = activeScenes.some((scene) => scene.id === 'fengyao')
+  const matchedOcrLines = filterMatchedLines(
+    ocrStatus?.lastText ?? '',
+    parseKeywordGroups(ocrGroups)
+  )
+  const sourceKind = ocrSource
+    ? ocrSource.id.startsWith('native:')
+      ? 'native'
+      : ocrSource.id.startsWith('screen:')
+        ? 'screen'
+        : 'window'
+    : ocrWindowType === 'chat'
+      ? 'native'
+      : 'window'
+  const sourceHint = !ocrSource
+    ? '先选择截图源；选完会自动刷新预览，并在下面给出框选建议。'
+    : sourceKind === 'native'
+      ? '已选外置聊天框：只框聊天窗口底部最新几行，不要整窗识别。'
+      : sourceKind === 'screen'
+        ? '已选整屏：请在预览里框住独立聊天窗口或摊位记录区。'
+        : '已选主窗口：任务追踪 / 战斗画面可框右上；内置聊天区请框左下最新几行。'
+  const sourceKindLabel = !ocrSource
+    ? '未选择'
+    : sourceKind === 'native'
+      ? '外置聊天框'
+      : sourceKind === 'screen'
+        ? '整屏'
+        : '主窗口'
 
   const persistMonitoredWindows = (next: OcrMonitoredWindow[]): void => {
     setMonitoredWindows(next)
@@ -727,31 +1053,13 @@ export default function SettingsView() {
     }
   }
 
-  const runOnce = async () => {
-    setOcrBusy(true)
-    setOcrMsg('')
-    try {
-      const result = await window.petApi.ocrOnce(buildOcrInput())
-      setOcrStatus(result.status)
-      setOcrCrop(result.preview)
-      const match = result.match ? ` · 命中「${result.match.group}」` : ' · 未命中关键词'
-      setOcrMsg(
-        `识别完成：${result.status.lastDurationMs ?? 0}ms · 置信度 ${result.status.lastConfidence ?? 0}%${match}`
-      )
-    } catch (err) {
-      setOcrMsg(`识别失败：${(err as Error).message}`)
-    } finally {
-      setOcrBusy(false)
-    }
-  }
-
   const startMonitor = async () => {
     setOcrBusy(true)
     setOcrMsg('')
     try {
       const next = await window.petApi.startOcr(buildOcrInput())
       setOcrStatus(next)
-      setOcrMsg('监控已开始。命中关键词后小驿会语音播报。')
+      setOcrMsg('识别已开始。命中关键词后小驿会语音播报。')
     } catch (err) {
       setOcrMsg(`启动失败：${(err as Error).message}`)
     } finally {
@@ -765,7 +1073,7 @@ export default function SettingsView() {
     try {
       const next = await window.petApi.stopOcr()
       setOcrStatus(next)
-      setOcrMsg('监控已停止，OCR 工作线程已释放。')
+      setOcrMsg('识别已停止，OCR 工作线程已释放。')
     } catch (err) {
       setOcrMsg(`停止失败：${(err as Error).message}`)
     } finally {
@@ -784,55 +1092,136 @@ export default function SettingsView() {
     }
   }
 
+  const clampUnit = (value: number): number => Math.max(0, Math.min(1, value))
+
+  const saveRegion = (next: OcrRegion): void => {
+    const normalized = {
+      x: clampUnit(next.x),
+      y: clampUnit(next.y),
+      w: Math.max(MIN_REGION_SIZE, Math.min(1 - clampUnit(next.x), next.w)),
+      h: Math.max(MIN_REGION_SIZE, Math.min(1 - clampUnit(next.y), next.h))
+    }
+    setOcrRegion(normalized)
+    setOcrCrop(null)
+    void window.petApi.setSetting('ocr_region', JSON.stringify(normalized))
+    setOcrMsg('选区已保存；拖动内部可移动，拖 8 个点可缩放。')
+  }
+
   const onPreviewDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!ocrPreview) return
     const p = pointAt(e)
     if (!p) return
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
-    selectStart.current = { ...p, active: true }
-    setOcrRegion({ x: p.x, y: p.y, w: 0, h: 0 })
+    const handle = (e.target as HTMLElement).dataset.regionHandle as OcrRegionHandle | undefined
+    const inside =
+      ocrRegion &&
+      p.x >= ocrRegion.x &&
+      p.x <= ocrRegion.x + ocrRegion.w &&
+      p.y >= ocrRegion.y &&
+      p.y <= ocrRegion.y + ocrRegion.h
+    const mode: RegionDragMode = handle
+      ? handle
+      : ocrRegion && inside
+        ? 'move'
+        : 'draw'
+    regionDrag.current = {
+      mode,
+      startX: p.x,
+      startY: p.y,
+      startRegion: ocrRegion ? { ...ocrRegion } : null,
+      active: true
+    }
+  }
+
+  const resizeRegion = (
+    mode: Exclude<RegionDragMode, 'draw' | 'move'>,
+    origin: OcrRegion,
+    p: { x: number; y: number }
+  ): OcrRegion => {
+    let left = origin.x
+    let top = origin.y
+    let right = origin.x + origin.w
+    let bottom = origin.y + origin.h
+    if (mode.includes('w')) left = Math.min(p.x, right - MIN_REGION_SIZE)
+    if (mode.includes('e')) right = Math.max(p.x, left + MIN_REGION_SIZE)
+    if (mode.includes('n')) top = Math.min(p.y, bottom - MIN_REGION_SIZE)
+    if (mode.includes('s')) bottom = Math.max(p.y, top + MIN_REGION_SIZE)
+    return {
+      x: clampUnit(left),
+      y: clampUnit(top),
+      w: clampUnit(right) - clampUnit(left),
+      h: clampUnit(bottom) - clampUnit(top)
+    }
   }
 
   const onPreviewMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const start = selectStart.current
-    if (!start?.active) return
+    const drag = regionDrag.current
+    if (!drag?.active) return
     const p = pointAt(e)
     if (!p) return
-    const x = Math.min(start.x, p.x)
-    const y = Math.min(start.y, p.y)
-    setOcrRegion({
-      x,
-      y,
-      w: Math.abs(p.x - start.x),
-      h: Math.abs(p.y - start.y)
-    })
+    if (drag.mode === 'draw') {
+      const x = Math.min(drag.startX, p.x)
+      const y = Math.min(drag.startY, p.y)
+      setOcrRegion({
+        x,
+        y,
+        w: Math.abs(p.x - drag.startX),
+        h: Math.abs(p.y - drag.startY)
+      })
+      return
+    }
+    const origin = drag.startRegion
+    if (!origin) return
+    if (drag.mode === 'move') {
+      setOcrRegion({
+        x: clampUnit(Math.min(1 - origin.w, Math.max(0, origin.x + p.x - drag.startX))),
+        y: clampUnit(Math.min(1 - origin.h, Math.max(0, origin.y + p.y - drag.startY))),
+        w: origin.w,
+        h: origin.h
+      })
+      return
+    }
+    setOcrRegion(resizeRegion(drag.mode, origin, p))
   }
 
   const onPreviewUp = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const start = selectStart.current
-    if (!start?.active) return
-    selectStart.current = { ...start, active: false }
+    const drag = regionDrag.current
+    if (!drag?.active) return
+    regionDrag.current = { ...drag, active: false }
     const p = pointAt(e)
     if (!p) return
-    const x = Math.min(start.x, p.x)
-    const y = Math.min(start.y, p.y)
-    const w = Math.abs(p.x - start.x)
-    const h = Math.abs(p.y - start.y)
-    if (w < 0.02 || h < 0.02) {
-      setOcrRegion(null)
-      void window.petApi.setSetting('ocr_region', '')
-      setOcrMsg('框选太小了，请重新拖拽。')
+    if (drag.mode === 'draw') {
+      const x = Math.min(drag.startX, p.x)
+      const y = Math.min(drag.startY, p.y)
+      const w = Math.abs(p.x - drag.startX)
+      const h = Math.abs(p.y - drag.startY)
+      if (w < MIN_REGION_SIZE || h < MIN_REGION_SIZE) {
+        // 只是点了空白/轻点，不清掉已保存的选区。
+        setOcrRegion(drag.startRegion)
+        if (!drag.startRegion) setOcrCrop(null)
+        return
+      }
+      if (ocrSource?.kind === 'window' && x > 0.60 && y < 0.55) {
+        saveRegion({ x, y, w, h })
+        setOcrMsg('这个位置更像任务追踪栏/右侧面板；封妖请框主界面左下角的聊天最新消息区。')
+        return
+      }
+      saveRegion({ x, y, w, h })
       return
     }
-    const nextRegion = { x, y, w, h }
-    setOcrRegion(nextRegion)
-    void window.petApi.setSetting('ocr_region', JSON.stringify(nextRegion))
-    if (ocrSource?.kind === 'window' && x > 0.60 && y < 0.55) {
-      setOcrMsg('这个位置更像任务追踪栏/右侧面板；封妖请框聊天窗口（主窗口里通常左下角）的最新消息区。')
-      return
-    }
-    setOcrMsg('区域已框选，可以点「识别一次」看效果。')
+    const origin = drag.startRegion
+    if (!origin) return
+    const next =
+      drag.mode === 'move'
+        ? {
+            x: clampUnit(Math.min(1 - origin.w, Math.max(0, origin.x + p.x - drag.startX))),
+            y: clampUnit(Math.min(1 - origin.h, Math.max(0, origin.y + p.y - drag.startY))),
+            w: origin.w,
+            h: origin.h
+          }
+        : resizeRegion(drag.mode, origin, p)
+    saveRegion(next)
   }
 
   const pickSide = async (side: 'left' | 'right'): Promise<void> => {
@@ -854,12 +1243,41 @@ export default function SettingsView() {
     setSkinMsg(`已换成「${SKINS.find((s) => s.id === r.skinId)?.name ?? r.skinId}」，立刻生效`)
   }
 
+  const setCurrentUserTitle = (next: string) => {
+    const title = normalizeUserTitle(next)
+    setUserTitle(title)
+    void window.petApi.setSetting('pet_user_title', title)
+    setTitleMsg(title ? `已保存称呼：${title}` : '已关闭称呼')
+  }
+
+  const addUserTitle = () => {
+    const title = normalizeUserTitle(titleDraft)
+    if (!title) {
+      setTitleMsg('先输入一个称呼')
+      return
+    }
+    const next = userTitles.includes(title) ? userTitles : [...userTitles, title]
+    setUserTitles(next)
+    setTitleDraft('')
+    setCurrentUserTitle(title)
+    void window.petApi.setSetting('pet_user_titles', JSON.stringify(next))
+    tip(`已添加称呼「${title}」`)
+  }
+
+  const removeUserTitle = (name: string) => {
+    if ((USER_TITLE_PRESETS as readonly string[]).includes(name)) return
+    const next = userTitles.filter((item) => item !== name)
+    setUserTitles(next)
+    void window.petApi.setSetting('pet_user_titles', JSON.stringify(next))
+    if (userTitle === name) setCurrentUserTitle('')
+  }
+
   const previewVoice = (group: string) => {
     if (!voiceOn) {
       tip('语音开关没有打开，先勾选「开启语音」再试听')
       return
     }
-    playAiAlert(group, voiceOn, voiceVol)
+    playAiAlert(group, voiceOn, voiceVol, userTitle)
   }
 
   const ocrRunning = Boolean(ocrStatus?.running)
@@ -1083,28 +1501,6 @@ export default function SettingsView() {
       setOcrFileDebugResult({ ok: false, reason: (err as Error).message })
     } finally {
       setOcrFileDebugBusy(false)
-    }
-  }
-
-  const handleCheckUpdate = async (): Promise<void> => {
-    if (updateCheckBusy) return
-    setUpdateCheckBusy(true)
-    setUpdateCheckMsg('正在检查更新...')
-    try {
-      const result = await window.petApi.checkForUpdates()
-      if (result.ok) {
-        setUpdateCheckMsg(
-          result.available
-            ? `发现新版本 v${result.version ?? ''}，已在更新卡片中显示`
-            : '当前已是最新版本'
-        )
-      } else {
-        setUpdateCheckMsg(`检查失败：${result.reason ?? '未知错误'}`)
-      }
-    } catch (err) {
-      setUpdateCheckMsg(`检查失败：${(err as Error).message}`)
-    } finally {
-      setUpdateCheckBusy(false)
     }
   }
 
@@ -1345,6 +1741,31 @@ export default function SettingsView() {
             scrollTops.current.ocr = event.currentTarget.scrollTop
           }}
         >
+      <div className="swOcrSubtabs" role="tablist" aria-label="识别与监控分类">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={ocrSubTab === 'scene'}
+          className={`swOcrSubtab${ocrSubTab === 'scene' ? ' active' : ''}`}
+          onClick={() => setOcrSubTab('scene')}
+        >
+          场景识别
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={ocrSubTab === 'item'}
+          className={`swOcrSubtab${ocrSubTab === 'item' ? ' active' : ''}`}
+          onClick={() => setOcrSubTab('item')}
+        >
+          物品识别
+        </button>
+        <span className="swOcrSubHint">
+          {ocrSubTab === 'scene' ? '监控单一截图源 · 命中关键词后气泡 + 语音' : '截图 / 粘贴 / 拖拽识别物品，复用同一套 OCR 入口'}
+        </span>
+      </div>
+
+      <div className="swOcrTabPane" hidden={ocrSubTab !== 'item'}>
       {ocrFileDebug ? (
         <section className="swSec swOcrDebugBar" data-testid="ocr-file-debug">
           <div className="swOcrDebugTitle">{ocrFileDebug.title}</div>
@@ -1461,51 +1882,27 @@ export default function SettingsView() {
         </div>
         {ocrStatus?.evidenceMsg ? <div className="swOcrMsg">{ocrStatus.evidenceMsg}</div> : null}
       </section>
+      </div>
 
+      <div className="swOcrTabPane" hidden={ocrSubTab !== 'scene'}>
       <section className="swSec swOcrSec" data-testid="ocr-monitor-panel">
-        <h2>识别与监控 · 游戏窗口</h2>
+        <h2>识别与监控</h2>
 
         <div className="swOcrStep">
-          <div className="swOcrStepTitle">① 识别哪类窗口</div>
-          <div className="swTypeSegment" role="radiogroup" aria-label="识别窗口类型">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={ocrWindowType === 'chat'}
-              className={`swTypeOption${ocrWindowType === 'chat' ? ' active' : ''}`}
-              onClick={() => setOcrWindowTypePersist('chat')}
-            >
-              聊天窗口
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={ocrWindowType === 'main'}
-              className={`swTypeOption${ocrWindowType === 'main' ? ' active' : ''}`}
-              onClick={() => setOcrWindowTypePersist('main')}
-            >
-              游戏主画面
-            </button>
-          </div>
-          <div className="swHint">
-            {ocrWindowType === 'chat'
-              ? '只认聊天区最新几行喊话（封妖 / 夜叉 / 星宿）'
-              : '认战斗画面与任务追踪（抓鬼 / 宝宝 / 答题）'}
-          </div>
-        </div>
-
-        <div className="swOcrStep">
-          <div className="swOcrStepTitle">② 框选区域</div>
+          <div className="swOcrStepTitle">① 识别窗口</div>
           <div className="swRow">
             <button className="swBtn" onClick={() => void refreshWindows()} disabled={ocrBusy}>
               选择截图源
             </button>
+            <span className="swOcrSource">
+              {ocrSource ? `已选：${ocrSource.name}` : '未选择截图源（游戏窗口或独立聊天窗口）'}
+            </span>
             <button
               className="swBtn ghost"
-              onClick={() => void refreshPreview()}
+              onClick={() => void clearSource()}
               disabled={!ocrSource || ocrBusy}
             >
-              刷新预览
+              清除截图源
             </button>
             <button
               className="swBtn ghost"
@@ -1514,9 +1911,6 @@ export default function SettingsView() {
             >
               清空框选
             </button>
-            <span className="swOcrSource">
-              {ocrSource ? `截图源：${ocrSource.name}` : '未选择截图源（游戏窗口或独立聊天窗口）'}
-            </span>
           </div>
 
           {ocrListOpen ? (
@@ -1539,6 +1933,11 @@ export default function SettingsView() {
             </div>
           ) : null}
 
+          <div className="swOcrWindowHint">
+            <b>{sourceKindLabel}</b>
+            <span>{sourceHint}</span>
+          </div>
+
           <div className="swOcrPreviewBox">
             {ocrPreview ? (
               <div
@@ -1559,12 +1958,24 @@ export default function SettingsView() {
                       width: `${ocrRegion.w * 100}%`,
                       height: `${ocrRegion.h * 100}%`
                     }}
-                  />
+                  >
+                    {(['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'] as OcrRegionHandle[]).map(
+                      (handle) => (
+                        <span
+                          key={handle}
+                          className={`swOcrHandle h-${handle}`}
+                          data-region-handle={handle}
+                        />
+                      )
+                    )}
+                  </div>
                 ) : null}
               </div>
             ) : (
               <div className="swOcrEmpty">
-                选择截图源后，这里会显示预览；聊天窗口默认框底部最新几行，游戏主画面请手动框选目标区域。
+                {ocrSource
+                  ? '已选截图源，但暂时没抓到预览。请确认游戏窗口没有最小化，再点「选择截图源」重新选一次。'
+                  : '选择截图源后，这里会显示预览；选完自动刷新，窗口说明会随选择结果出现在上方。'}
               </div>
             )}
           </div>
@@ -1578,17 +1989,17 @@ export default function SettingsView() {
             </div>
           ) : null}
           <div className="swHint">
-            预览是静态截图，不会跟着画面滚动；监控在后台每隔一段时间重新截图，只有画面出现新文字时才会识别到新内容。
+            拖动选区内部可移动，拖 8 个控制点可缩放；点击预览空白处不会清空已保存选区，只有「清空框选」才清除。换窗口前先点「清除截图源」。
           </div>
         </div>
 
         <div className="swOcrStep">
-          <div className="swOcrStepTitle">③ 关键词</div>
+          <div className="swOcrStepTitle">② 场景与提醒</div>
           <div className={`swMonitorStatus${activeScenes.length > 1 ? ' warning' : ''}`}>
-            正在监测：{monitoringLabel || '未选择场景'}
+            正在识别：{monitoringLabel || '未选择场景'}
           </div>
           <div className="swSceneChips" role="list">
-            {OCR_SCENES.map((scene) => {
+            {visibleScenes.map((scene) => {
               const active = activeScenes.some((item) => item.id === scene.id)
               const flashing = chipFlashId === scene.id
               const title = `${scene.cropHint}；不适用：${scene.notFor.join('、')}`
@@ -1609,30 +2020,117 @@ export default function SettingsView() {
           {activeScenes.length > 0 ? (
             <div className="swCurrentScene">
               当前场景：{activeScenes.map((scene) => scene.name).join('、')} · {activeScenes[0].cropHint}
-              {customGroupCount > 0 ? ` · 另有 ${customGroupCount} 组自定义关键词同样生效` : ''}
+              {customGroupCount > 0 ? ` · 另有 ${customGroupCount} 组地点/自定义关键词同样生效` : ''}
             </div>
           ) : null}
-          <div className="swOcrTwo">
-            <label className="swOcrField">
-              <span>关键词组（每行一组，播报名=匹配词）</span>
-              <textarea
-                className="swOcrTextarea"
-                value={ocrGroups}
-                onChange={(e) => setOcrGroups(e.target.value)}
-                onBlur={() => void window.petApi.setSetting('ocr_groups', ocrGroups)}
-                spellCheck={false}
-              />
-            </label>
-            <label className="swOcrField">
-              <span>最近识别原文</span>
-              <textarea
-                className="swOcrTextarea"
-                value={ocrStatus?.lastText ?? ''}
-                readOnly
-                placeholder="识别一次后，这里会出现 OCR 原文"
-              />
-            </label>
+
+          <div className="swOcrSubBlockTitle">
+            <span>封妖专属</span>
+            <span className="swHint" style={{ margin: 0 }}>只对封妖生效；切到其他场景自动收起</span>
           </div>
+          {fengyaoActive ? (
+            <>
+          <div className="swOcrAlertModes" role="radiogroup" aria-label="封妖提醒方式">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={ocrAlertStyle === 'location'}
+              className={`swOcrAlertMode${ocrAlertStyle === 'location' ? ' active' : ''}`}
+              onClick={() => setOcrAlertStylePersist('location')}
+            >
+              <span className="swOcrAlertModeTitle">地点播报</span>
+              <span className="swOcrAlertModeSample">蓬莱仙岛有妖怪了</span>
+              <span className="swOcrAlertModeDesc">完整地名 + 对应地点语音</span>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={ocrAlertStyle === 'generic'}
+              className={`swOcrAlertMode${ocrAlertStyle === 'generic' ? ' active' : ''}`}
+              onClick={() => setOcrAlertStylePersist('generic')}
+            >
+              <span className="swOcrAlertModeTitle">简洁提醒</span>
+              <span className="swOcrAlertModeSample">有妖怪了</span>
+              <span className="swOcrAlertModeDesc">只说通用提醒，不报地点</span>
+            </button>
+          </div>
+
+          <div className="swOcrSubBlockTitle">
+            <span>地点与关键词</span>
+            <button type="button" className="swOcrInlineBtn" onClick={applyFengyaoLocationTable}>
+              补全当前服地点
+            </button>
+          </div>
+          <div className="swOcrLocationBar">
+            <div className="swTypeSegment" role="tablist" aria-label="封妖地点表">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ocrLocationServer === 'time'}
+                className={`swTypeOption${ocrLocationServer === 'time' ? ' active' : ''}`}
+                onClick={() => setOcrLocationServerPersist('time')}
+              >
+                时间服
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ocrLocationServer === 'free'}
+                className={`swTypeOption${ocrLocationServer === 'free' ? ' active' : ''}`}
+                onClick={() => setOcrLocationServerPersist('free')}
+              >
+                畅玩服
+              </button>
+            </div>
+          </div>
+          <div className="swOcrExample">
+            {ocrLocationServer === 'free'
+              ? '示例：郊外 → 长寿郊外，北俱 → 北俱芦洲，波月 → 波月洞'
+              : '示例：郊外 → 长寿郊外，北俱 → 北俱芦洲，柳林 → 柳林坡'}
+          </div>
+            </>
+          ) : (
+            <div className="swOcrCollapsed">
+              封妖提醒与地点设置在选中「封妖」时展开；当前场景没有额外配置。
+            </div>
+          )}
+
+          <details className="swOcrDetails">
+            <summary>
+              <span>关键词组</span>
+              <span>{groupLines.length} 组 · 最近命中 {matchedOcrLines.length} 行</span>
+              <span className="swOcrDetailsAction">展开编辑</span>
+            </summary>
+            <div className="swOcrTwo">
+              <label className="swOcrField">
+                <span>关键词组（每行一组，播报名=匹配词）</span>
+                <textarea
+                  className="swOcrTextarea"
+                  value={ocrGroups}
+                  onChange={(e) => {
+                    ocrUserTouchedRef.current = true
+                    ocrGroupsDirtyRef.current = true
+                    setOcrGroups(e.target.value)
+                  }}
+                  onBlur={() => {
+                    if (!ocrGroupsDirtyRef.current) return
+                    ocrGroupsDirtyRef.current = false
+                    void window.petApi.setSetting('ocr_groups', ocrGroups)
+                  }}
+                  spellCheck={false}
+                />
+              </label>
+              <label className="swOcrField">
+                <span>最近命中原文（只显示含关键字的内容）</span>
+                <textarea
+                  className="swOcrTextarea"
+                  value={matchedOcrLines.join('\n')}
+                  readOnly
+                  placeholder="开始识别后，这里只显示包含关键词/别名的 OCR 行"
+                />
+              </label>
+            </div>
+          </details>
           {ocrCrop ? (
             <div className="swOcrCrop">
               <div className="swHint" style={{ margin: '0 0 6px' }}>
@@ -1644,18 +2142,11 @@ export default function SettingsView() {
         </div>
 
         <div className="swOcrStep">
-          <div className="swOcrStepTitle">④ 监控状态</div>
+          <div className="swOcrStepTitle">③ 识别状态</div>
           <div className="swRow">
-            <button
-              className="swBtn"
-              onClick={() => void runOnce()}
-              disabled={!ocrSource || !ocrRegion || ocrBusy || ocrRunning}
-            >
-              识别一次
-            </button>
             {ocrRunning ? (
               <button className="swBtn warn" onClick={() => void stopMonitor()} disabled={ocrBusy}>
-                停止监控
+                停止识别
               </button>
             ) : (
               <button
@@ -1663,7 +2154,7 @@ export default function SettingsView() {
                 onClick={() => void startMonitor()}
                 disabled={!ocrSource || !ocrRegion || ocrBusy}
               >
-                开始监控
+                开始识别
               </button>
             )}
             <span className="swLabel">间隔</span>
@@ -1684,7 +2175,7 @@ export default function SettingsView() {
 
           <div className="swOcrStats">
             <span className={ocrRunning ? 'swOcrBadge on' : 'swOcrBadge'}>
-              {ocrRunning ? '监控中' : '已停止'}
+              {ocrRunning ? '识别中' : '已停止'}
             </span>
             <span>扫描 {ocrStatus?.scans ?? 0} 次</span>
             <span>跳过 {ocrStatus?.skipped ?? 0} 次</span>
@@ -1702,7 +2193,7 @@ export default function SettingsView() {
           {intervalTooShort ? (
             <div className="swOcrErr">
               单次识别约 {lastScanMs}ms，间隔 {ocrInterval}ms 会一直跳过；建议调到{' '}
-              {suggestedInterval}ms 以上，或改选「梦幻西游 聊天窗口（独立窗口）」并只框底部。
+              {suggestedInterval}ms 以上，或把聊天窗口单独拖出来只框底部。
             </div>
           ) : null}
 
@@ -1713,34 +2204,6 @@ export default function SettingsView() {
           ) : null}
           {ocrMsg ? <div className="swOcrMsg">{ocrMsg}</div> : null}
           {ocrStatus?.error ? <div className="swOcrErr">错误：{ocrStatus.error}</div> : null}
-        </div>
-
-        <div className="swOcrStep">
-          <div className="swOcrStepTitle">⑤ 播报音色</div>
-          <div className="swRow swAiVoiceRow">
-            <span className="swLabel">播报音色</span>
-            <div className="swAiVoiceBadge">
-              <span className="swAiDot" />
-              {AI_ALERT_VOICE_NAME}
-            </div>
-            <button
-              className="swBtn ghost"
-              onClick={() => previewVoice('蓬莱仙岛')}
-              title="小驿场景播报音（蓬莱仙岛）"
-            >
-              试听 · 小驿
-            </button>
-            <button
-              className="swBtn ghost"
-              onClick={() => previewVoice('')}
-              title="通用提醒播报音"
-            >
-              试听 · 通用
-            </button>
-          </div>
-          <div className="swHint">
-            听市命中后播放内置 AI 语音，不再调用 Windows 系统 TTS。已预置蓬莱仙岛、北俱芦洲、麒麟山、碗子山、波月洞、盘丝洞、傲来国、女儿国；其他地点先用通用「有妖怪啦」AI 语音兜底。
-          </div>
         </div>
 
         <section className="swAdvanced" data-testid="ocr-advanced">
@@ -1847,7 +2310,34 @@ export default function SettingsView() {
             </div>
           ) : null}
         </section>
+
+        <div className="swOcrPresetBar">
+          <div className="swOcrPresetTitle">
+            <b>识别方案</b>
+            <span>切换只换截图源与框选配置，不改关键词</span>
+          </div>
+          <div className="swOcrPresetBtns">
+            <button
+              type="button"
+              className={`swOcrPresetBtn${ocrPresetActive === 'new' ? ' active' : ''}`}
+              disabled={ocrPresetBusy}
+              onClick={() => void switchOcrPreset('new')}
+            >
+              新版 · 单一截图源
+            </button>
+            <button
+              type="button"
+              className={`swOcrPresetBtn${ocrPresetActive === 'old' ? ' active' : ''}`}
+              disabled={ocrPresetBusy}
+              onClick={() => void switchOcrPreset('old')}
+            >
+              旧版 · 主界面 + 聊天窗口（2026-11-29）
+            </button>
+          </div>
+          {ocrPresetMsg ? <div className="swOcrPresetMsg">{ocrPresetMsg}</div> : null}
+        </div>
       </section>
+      </div>
         </div>
 
         <div
@@ -2107,7 +2597,7 @@ export default function SettingsView() {
       <section className="swSec">
         <h2>提醒</h2>
         <div className="swHint">
-          时间按你服里的真实活动时间改；星期不选 = 每天。选「每小时」后，每天按这个分钟循环，例如帮派资材可设为 00 分。
+          时间按你服里的真实活动时间改；星期不选 = 每天。选「每小时」后，每天按这个分钟循环，例如帮派资材可设为 00 分。默认的「喝口水歇一下」就是原整点喝水提醒，可改文案、改分钟、关闭或删除。
         </div>
 
         <div className="swList">
@@ -2337,6 +2827,118 @@ export default function SettingsView() {
         {skinMsg ? <div className="swNote">{skinMsg}</div> : null}
       </section>
 
+      <section className="swSec" data-testid="user-title-panel">
+        <h2>小驿怎么称呼你</h2>
+        <div className="swHint">
+          称呼会加在提醒文字前；选「少侠 / 主人」时还会先播一句称呼短音，再播地点提醒。
+        </div>
+        <div className="swTitleChips" role="group" aria-label="称呼预设">
+          {userTitles.map((name) => (
+            <span className="swTitleChipWrap" key={name}>
+              <button
+                type="button"
+                className={`swTitleChip${userTitle === name ? ' active' : ''}`}
+                aria-pressed={userTitle === name}
+                onClick={() => setCurrentUserTitle(name)}
+              >
+                {name}
+              </button>
+              {(USER_TITLE_PRESETS as readonly string[]).includes(name) ? null : (
+                <button
+                  type="button"
+                  className="swTitleChipDel"
+                  aria-label={`删除称呼 ${name}`}
+                  onClick={() => removeUserTitle(name)}
+                >
+                  ×
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+        <div className="swRow">
+          <input
+            className="swInput"
+            value={titleDraft}
+            maxLength={USER_TITLE_MAX_LEN}
+            placeholder="自定义称呼，如 老板"
+            onChange={(e) => setTitleDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                addUserTitle()
+              }
+            }}
+          />
+          <button className="swBtn" onClick={addUserTitle}>
+            添加并启用
+          </button>
+          {userTitle ? (
+            <button className="swBtn ghost" onClick={() => setCurrentUserTitle('')}>
+              不称呼
+            </button>
+          ) : null}
+        </div>
+        <div className="swTitlePreview">
+          <span className="swHint" style={{ margin: 0 }}>
+            预览
+          </span>
+          <span>{withUserTitle('蓬莱仙岛有妖怪了', userTitle)}</span>
+        </div>
+        {titleMsg ? <div className="swNote">{titleMsg}</div> : null}
+      </section>
+
+      <section className="swSec">
+        <h2>气泡与播报音色</h2>
+        <div className="swRow swAiVoiceRow">
+          <span className="swLabel">播报音色</span>
+          <div className="swAiVoiceBadge">
+            <span className="swAiDot" />
+            {AI_ALERT_VOICE_NAME}
+          </div>
+          <button
+            className="swBtn ghost"
+            onClick={() => previewVoice('蓬莱仙岛')}
+            title="称呼短音 + 地点播报"
+          >
+            试听 · 称呼 + 地点
+          </button>
+          <button className="swBtn ghost" onClick={() => previewVoice('')} title="通用提醒播报音">
+            试听 · 通用
+          </button>
+        </div>
+        <div className="swHint">
+          {userTitle && TITLE_VOICE_CLIPS[userTitle]
+            ? `当前「${userTitle}」已有称呼短音，试听会先称呼再报地点。`
+            : '少侠 / 主人已有称呼短音；自定义称呼目前只进文字，不改用别的音色硬读。'}
+          命中后播放内置 AI 语音，不调用 Windows 系统 TTS。
+        </div>
+        <div className="swOcrSubBlockTitle">
+          <span>气泡字号</span>
+          <span className="swHint" style={{ margin: 0 }}>
+            20px 为峰值上限
+          </span>
+        </div>
+        <div className="swOcrFontRow">
+          <div className="swOcrFontChips" role="group" aria-label="桌宠气泡字号">
+            {OCR_BUBBLE_FONT_OPTIONS.map((size) => (
+              <button
+                type="button"
+                key={size}
+                className={`swOcrFontChip${bubbleFont === size ? ' active' : ''}`}
+                aria-pressed={bubbleFont === size}
+                onClick={() => setBubbleFontPersist(size)}
+              >
+                {size}px
+              </button>
+            ))}
+          </div>
+          <div className="swOcrBubblePreview" style={{ fontSize: `${bubbleFont}px` }}>
+            {ocrAlertStyle === 'generic' ? '有妖怪了' : '蓬莱仙岛有妖怪了'}
+          </div>
+        </div>
+      </section>
+
       <section className="swSec">
         <h2>语音</h2>
         <div className="swRow">
@@ -2382,6 +2984,59 @@ export default function SettingsView() {
       </section>
         </div>
       </div>
+
+      {sceneSwitchConfirm ? (
+        <div
+          className="swModalMask"
+          role="presentation"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setSceneSwitchConfirm(null)
+          }}
+        >
+          <div
+            className="swModal swConfirmModal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="scene-switch-title"
+            tabIndex={-1}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setSceneSwitchConfirm(null)
+            }}
+          >
+            <div className="swModalHead">
+              <div>
+                <div className="swModalTitle" id="scene-switch-title">
+                  切换识别场景
+                </div>
+                <div className="swModalSub">同一时间只启用一个主动作场景</div>
+              </div>
+            </div>
+            <div className="swConfirmBody">
+              {`已启用「${sceneSwitchConfirm.previousLabel}」，切换为「${sceneSwitchConfirm.scene.name}」会关闭 ${sceneSwitchConfirm.previousLabel}。`}
+            </div>
+            <div className="swModalFoot">
+              <button
+                type="button"
+                className="swBtn ghost"
+                autoFocus
+                onClick={() => setSceneSwitchConfirm(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="swBtn"
+                onClick={() => {
+                  commitScene(sceneSwitchConfirm.scene)
+                  setSceneSwitchConfirm(null)
+                }}
+              >
+                切换场景
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {authOpen ? (
         <div
@@ -2466,20 +3121,7 @@ export default function SettingsView() {
       ) : null}
 
       <footer className="swFoot">
-        <span>提示：右键点小驿也能打开这个窗口；双击小驿同样可以。</span>
-        <button
-          type="button"
-          className="swBtn ghost swUpdateBtn"
-          disabled={updateCheckBusy}
-          onClick={() => void handleCheckUpdate()}
-        >
-          {updateCheckBusy ? '检查中...' : '检查更新'}
-        </button>
-        {updateCheckMsg ? (
-          <span className="swTip" role="status" data-testid="update-check-msg">
-            {updateCheckMsg}
-          </span>
-        ) : null}
+        <span>提示：右键点小驿可以打开设置、检查更新或退出。</span>
         {appInfo ? (
           <span className="swVer" data-testid="app-version" title={`Electron ${appInfo.electron} · ${appInfo.platform}`}>
             云驿灵宠 v{appInfo.version} · 内测版

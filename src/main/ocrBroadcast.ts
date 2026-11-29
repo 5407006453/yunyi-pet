@@ -3,9 +3,20 @@
  *
  * 这里只做同一窗口 2000ms 内的场景攒批、合并句排序、sceneId 冷却判断；
  * 不直接碰 Electron 窗口，方便离线单测。
+ *
+ * 封妖地点是同 sceneId 的“地点维度”：同一批里蓬莱 + 北俱 + 郊外要合并成
+ * “蓬莱仙岛、北俱芦洲、长寿郊外有妖怪了”，不能只留第一条。
  */
 
-import type { OcrMatch } from '../shared/ocr'
+import type {
+  OcrFengyaoAlertStyle,
+  OcrMatch
+} from '../shared/ocr'
+import {
+  DEFAULT_OCR_FENGYAO_ALERT_STYLE,
+  buildFengyaoPhrase
+} from '../shared/ocr'
+import { findFengyaoLocation } from '../shared/ocrLocations'
 import { OCR_SCENES } from '../config/ocrScenes'
 
 export type BroadcastEvent = {
@@ -19,6 +30,10 @@ export type BroadcastItem = {
   phrase: string
   match: OcrMatch
   at: number
+  /** 封妖地点模式下合并出的完整地点名；其他场景为空 */
+  locations?: string[]
+  /** 语音查找提示：地点名 / 场景 id / alert_generic */
+  voice?: string
 }
 
 export type BroadcastBatch = {
@@ -38,6 +53,11 @@ const PRIORITY: Record<string, number> = {
 }
 
 export function sceneForMatch(match: OcrMatch) {
+  // 地点名（蓬莱仙岛）本身不是“封妖”场景名；它必须归到封妖 sceneId，
+  // 否则同一批多个地点会各自独立冷却、各播一遍，违背“只播一次”。
+  if (findFengyaoLocation(match.group) || findFengyaoLocation(match.alias)) {
+    return OCR_SCENES.find((scene) => scene.id === 'fengyao')
+  }
   return OCR_SCENES.find(
     (scene) =>
       scene.name === match.group ||
@@ -52,6 +72,62 @@ export function scenePriority(sceneId: string): number {
 export function isInCooldown(lastSentAt: number | undefined, cooldownMs: number, now: number): boolean {
   if (lastSentAt === undefined || lastSentAt === null) return false
   return now - lastSentAt < cooldownMs
+}
+
+/**
+ * 把一条 OCR 命中转成播报项。
+ * 封妖是唯一会按“地点模式/简洁模式”改写文案的场景；其他场景沿用配置文案。
+ */
+export function broadcastItemForMatch(
+  match: OcrMatch,
+  at: number,
+  alertStyle: OcrFengyaoAlertStyle = DEFAULT_OCR_FENGYAO_ALERT_STYLE
+): BroadcastItem {
+  const scene = sceneForMatch(match)
+  const sceneId = scene?.id ?? match.group
+  const isFengyao = sceneId === 'fengyao'
+  const location = isFengyao
+    ? findFengyaoLocation(match.group) ?? findFengyaoLocation(match.alias)
+    : null
+  const locations = location ? [location.name] : []
+  const phrase = isFengyao
+    ? buildFengyaoPhrase(locations, alertStyle)
+    : scene?.broadcast ?? `${match.group}有妖怪啦`
+  const voice = isFengyao
+    ? alertStyle === 'location' && location
+      ? location.name
+      : 'alert_generic'
+    : sceneId
+
+  return {
+    sceneId,
+    name: scene?.name ?? match.group,
+    phrase,
+    match,
+    at,
+    locations,
+    voice
+  }
+}
+
+/**
+ * 同一 sceneId 的封妖项合并地点；非封妖保持原样。
+ * 只更新地点/文案，不改第一条的 match 与时间，避免冷却锚点乱跳。
+ */
+export function mergeBroadcastItems(
+  existing: BroadcastItem,
+  incoming: BroadcastItem,
+  alertStyle: OcrFengyaoAlertStyle = DEFAULT_OCR_FENGYAO_ALERT_STYLE
+): BroadcastItem {
+  if (existing.sceneId !== 'fengyao') return existing
+  const locations = [
+    ...new Set([...(existing.locations ?? []), ...(incoming.locations ?? [])].filter(Boolean))
+  ]
+  return {
+    ...existing,
+    locations,
+    phrase: buildFengyaoPhrase(locations, alertStyle)
+  }
 }
 
 export function sortBroadcastItems(items: BroadcastItem[]): BroadcastItem[] {
@@ -72,31 +148,37 @@ type GroupOptions = {
   windowMs?: number
   lastSent?: Map<string, number>
   now?: number
+  alertStyle?: OcrFengyaoAlertStyle
 }
 
 /**
  * 按时间顺序攒批：同一批首个事件后 2000ms 内命中的场景合并播报。
- * 冷却按 sceneId 判断；批内同 sceneId 只保留第一条。
+ * 冷却按 sceneId 判断；批内同 sceneId 只保留一条，封妖则合并地点。
  */
 export function groupBroadcasts(events: BroadcastEvent[], options: GroupOptions = {}): BroadcastBatch[] {
   const windowMs = options.windowMs ?? 2_000
   const lastSent = options.lastSent ?? new Map<string, number>()
   const now = options.now ?? Date.now()
+  const alertStyle = options.alertStyle ?? DEFAULT_OCR_FENGYAO_ALERT_STYLE
 
   const eligible: BroadcastItem[] = []
   for (const event of [...events].sort((a, b) => a.at - b.at)) {
+    const item = broadcastItemForMatch(event.match, event.at, alertStyle)
+    const sceneId = item.sceneId
     const scene = sceneForMatch(event.match)
-    const sceneId = scene?.id ?? event.match.group
     const cooldownMs = scene?.cooldownMs ?? 5_000
     if (isInCooldown(lastSent.get(sceneId), cooldownMs, now)) continue
-    if (eligible.some((item) => item.sceneId === sceneId)) continue
-    eligible.push({
-      sceneId,
-      name: scene?.name ?? event.match.group,
-      phrase: scene?.broadcast ?? `${event.match.group}有妖怪啦`,
-      match: event.match,
-      at: event.at
-    })
+
+    const existing = eligible.find((entry) => entry.sceneId === sceneId)
+    if (existing) {
+      if (sceneId === 'fengyao') {
+        const merged = mergeBroadcastItems(existing, item, alertStyle)
+        existing.locations = merged.locations
+        existing.phrase = merged.phrase
+      }
+      continue
+    }
+    eligible.push(item)
   }
 
   const batches: BroadcastBatch[] = []

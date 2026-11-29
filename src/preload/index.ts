@@ -142,6 +142,7 @@ const petApi = {
   getOcrStatus: (): Promise<unknown> => ipcRenderer.invoke('ocr:status'),
   startOcr: (input: unknown): Promise<unknown> => ipcRenderer.invoke('ocr:start', input),
   stopOcr: (): Promise<unknown> => ipcRenderer.invoke('ocr:stop'),
+  clearOcrSource: (): Promise<unknown> => ipcRenderer.invoke('ocr:clear-source'),
   ocrOnce: (input: unknown): Promise<unknown> => ipcRenderer.invoke('ocr:once', input),
   /** 卡十六：静态图调试配置（未设 YUNYI_OCR_FILE_SOURCE=1 时返回 null） */
   getOcrFileDebugConfig: (): Promise<{

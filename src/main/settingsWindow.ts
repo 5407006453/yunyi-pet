@@ -104,10 +104,11 @@ export function getSettingsWindow(): BrowserWindow | null {
   return settingsWindow
 }
 
-/** 设置窗口里改了什么，通知小驿一声（表情/气泡刷新用） */
+/** 设置窗口里改了什么，通知所有渲染窗（桌宠 / 速记 / 设置页自身）刷新 */
 export function notifySettingsChanged(): void {
-  const win = settingsWindow
-  if (win && !win.isDestroyed()) win.webContents.send('settings:changed')
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('settings:changed')
+  }
 }
 
 export function isSettingsWindowOpen(): boolean {

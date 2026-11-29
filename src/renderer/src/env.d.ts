@@ -127,10 +127,28 @@ export type OnlineStats = {
 }
 
 export type PetEvent =
-  | { kind: 'reminder'; id: string; name: string; voice?: string; at: string }
-  | { kind: 'hourly'; hour: number; at: string }
+  | {
+      kind: 'reminder'
+      id: string
+      name: string
+      voice?: string
+      repeat: 'daily' | 'hourly'
+      hour: number
+      at: string
+    }
   | { kind: 'tab'; name: string; at: string }
-  | { kind: 'ocr-match'; group: string; phrase: string; line: string; at: number; scenes?: string[] }
+  | {
+      kind: 'ocr-match'
+      group: string
+      phrase: string
+      line: string
+      at: number
+      scenes?: string[]
+      /** 语音提示：地点名 / 场景 id / alert_generic；优先于 scenes[0] */
+      voice?: string
+      /** 封妖地点模式下合并出的完整地名 */
+      locations?: string[]
+    }
   | {
       kind: 'sync'
       phase: 'start' | 'done' | 'auto'
@@ -247,6 +265,7 @@ export interface PetApi {
   getOcrStatus(): Promise<OcrStatus>
   startOcr(input: OcrStartInput): Promise<OcrStatus>
   stopOcr(): Promise<OcrStatus>
+  clearOcrSource(): Promise<OcrStatus>
   ocrOnce(input: OcrStartInput): Promise<{
     status: OcrStatus
     preview: OcrPreview

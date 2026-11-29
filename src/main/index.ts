@@ -20,7 +20,7 @@ import { startReminderScheduler, stopReminderScheduler, type FirePayload } from 
 import { startOnlineTracker, stopOnlineTracker, getOnlineStats } from './online'
 import { openReportWindow } from './reportWindow'
 import { initOcr, shutdownOcr } from './ocr'
-import { initAutoUpdater, checkForUpdatesManual } from './updater'
+import { initAutoUpdater, checkForUpdatesManual, checkForUpdatesWithFeedback } from './updater'
 import { registerReleaseNotesIpc } from './releaseNotesIpc'
 import { openReleaseNotesWindow } from './releaseNotesWindow'
 import { evaluateStartupReleaseNotes } from './releaseNotesStore'
@@ -202,7 +202,7 @@ if (!gotLock) {
       onOpen: () => openSettingsWindow(),
       onReport: () => openReportWindow(),
       onCheckUpdate: () => {
-        void checkForUpdatesManual().catch((error) => {
+        void checkForUpdatesWithFeedback().catch((error) => {
           console.error('[updater] tray check failed:', error)
         })
       },

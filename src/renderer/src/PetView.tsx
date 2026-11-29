@@ -1,9 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent as ReactDragEvent
+} from 'react'
 import { getPetConfig, DEFAULT_PET_ID } from './pet-config'
 import { playAiAlert, playVoice, voiceForExpression, voiceKeyForReminder } from './voice'
+import { normalizeUserTitle, withUserTitle } from './userTitle'
 import type { PetEvent, PetMood } from './env'
 import { firstImageFromDataTransfer, stageDroppedImage } from './quick-entry/imageDrop'
 import { OCR_DROP_SUB, OCR_DROP_TITLE } from '../../shared/ocrCopy'
+import {
+  normalizeOcrBubbleFont,
+  OCR_BUBBLE_FONT_SETTING_KEY
+} from '../../shared/ocr'
 
 /** 立绘在窗口里的位置与尺寸，必须和 style.css 的 .petWrap、主进程 PET_BOX 一致 */
 const PET_BOX = { left: 28, top: 4, width: 264, height: 300 }
@@ -34,6 +46,7 @@ export default function PetView() {
   const [peeking, setPeeking] = useState(false)
   const [skinId, setSkinId] = useState<string>(DEFAULT_PET_ID)
   const [bubble, setBubble] = useState<string | null>(null)
+  const [bubbleFont, setBubbleFont] = useState(16)
   /** 自动同步成功/失败时头顶飘的小云朵，不占气泡位置 */
   const [syncPuff, setSyncPuff] = useState<'ok' | 'warn' | null>(null)
   const [pending, setPending] = useState(0)
@@ -58,6 +71,7 @@ export default function PetView() {
   const pendingRef = useRef(0)
   const voiceOnRef = useRef(true)
   const voiceVolRef = useRef(0.9)
+  const userTitleRef = useRef('')
   /** 收起态立绘相对展开态的平移/歪头，必须与主进程 COLLAPSED_SHIFT/COLLAPSED_ROT、CSS 一致 */
   const COLLAPSED_SHIFT: Record<'left' | 'right', number> = {
     left: PET_BOX.left - 147 - PET_BOX.left,
@@ -121,6 +135,8 @@ export default function PetView() {
       }
       const vVol = await window.petApi.getSetting('voice_volume')
       if (vVol !== null && Number(vVol) > 0) voiceVolRef.current = Math.min(1, Number(vVol))
+      userTitleRef.current = normalizeUserTitle(await window.petApi.getSetting('pet_user_title'))
+      setBubbleFont(normalizeOcrBubbleFont(await window.petApi.getSetting(OCR_BUBBLE_FONT_SETTING_KEY)))
 
       // 窗口重载/刚起来时把主进程那边的状态拉回来
       const st = await window.petApi.getPetState()
@@ -167,7 +183,12 @@ export default function PetView() {
 
     window.petApi.onPetEvent((payload: PetEvent) => {
       if (payload.kind === 'reminder') {
-        showBubble(`⏰ ${payload.name}`)
+        // 每小时提醒保留原来的“x 点了，…”句式；文案本身由用户在提醒页维护。
+        const title =
+          payload.repeat === 'hourly'
+            ? `${payload.hour} 点了，${payload.name}`
+            : payload.name
+        showBubble(`⏰ ${title}`)
         flash('warn')
         // 每条提醒可自带 voice（设置页可选）；老数据没有 voice 时按名字兜底（帮战/飞贼/资材/日常）
         playVoice(
@@ -175,22 +196,20 @@ export default function PetView() {
           voiceOnRef.current,
           voiceVolRef.current
         )
-      } else if (payload.kind === 'hourly') {
-        showBubble(`🔔 ${payload.hour} 点了，喝口水歇一下`)
-        flash('cold')
-        playVoice('hourly', voiceOnRef.current, voiceVolRef.current)
       } else if (payload.kind === 'tab') {
         showBubble(`📒 ${payload.name}`)
         flash('thinking')
         playVoice('curious', voiceOnRef.current, voiceVolRef.current)
       } else if (payload.kind === 'ocr-match') {
-        showBubble(`🏮 ${payload.phrase}`)
+        showBubble(`🏮 ${withUserTitle(payload.phrase, userTitleRef.current)}`)
         flash('warn')
-        // scenes 是场景 id（baby/ghost/yacha…），group 是关键词组名（封妖时带地点名）
+        // voice 是主进程按提醒方式算好的提示：地点名 / 场景 id / alert_generic。
+        // 不能先用 scenes[0]，否则封妖永远命中 fengyao，地点语音会被跳过。
         playAiAlert(
-          payload.scenes?.[0] ?? payload.group ?? '',
+          payload.voice || payload.group || payload.scenes?.[0] || '',
           voiceOnRef.current,
-          voiceVolRef.current
+          voiceVolRef.current,
+          userTitleRef.current
         )
       } else if (payload.kind === 'sync') {
         if (payload.phase === 'auto') {
@@ -215,6 +234,8 @@ export default function PetView() {
         voiceOnRef.current = vOn === null ? true : vOn === '1'
         const vVol = await window.petApi.getSetting('voice_volume')
         if (vVol !== null && Number(vVol) > 0) voiceVolRef.current = Math.min(1, Number(vVol))
+        userTitleRef.current = normalizeUserTitle(await window.petApi.getSetting('pet_user_title'))
+        setBubbleFont(normalizeOcrBubbleFont(await window.petApi.getSetting(OCR_BUBBLE_FONT_SETTING_KEY)))
       })()
     })
 
@@ -406,6 +427,7 @@ export default function PetView() {
   return (
     <div
       className="stage"
+      style={{ '--bubble-font-size': `${bubbleFont}px` } as CSSProperties}
       data-peek={peeking ? 'true' : 'false'}
       data-snap={peeking ? 'none' : snapAt ?? 'none'}
       data-expanded={expanded ? 'true' : 'false'}

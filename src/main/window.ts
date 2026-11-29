@@ -596,6 +596,7 @@ export function popupPetMenu(handlers: {
   onSettings: () => void
   onReport: () => void
   onManualToggle: () => void
+  onCheckUpdate: () => void
   onQuit: () => void
   manualActive: boolean
 }): void {
@@ -603,6 +604,7 @@ export function popupPetMenu(handlers: {
   const menu = Menu.buildFromTemplate([
     { label: '打开设置', click: handlers.onSettings },
     { label: '今日战报', click: handlers.onReport },
+    { label: '检查更新', click: handlers.onCheckUpdate },
     { type: 'separator' },
     {
       label: handlers.manualActive ? '结束手动计时' : '手动开始计时',

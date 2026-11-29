@@ -1,7 +1,12 @@
 import { app, BrowserWindow, ipcMain, Notification } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { ProgressInfo, UpdateInfo } from 'electron-updater'
-import { shouldSkipPeriodicUpdateCheck, type UpdateCheckResult, type UpdateStatus } from '../shared/updates'
+import {
+  resolveManualUpdateCheckResult,
+  shouldSkipPeriodicUpdateCheck,
+  type UpdateCheckResult,
+  type UpdateStatus
+} from '../shared/updates'
 import { normalizeReleaseNotes, type ReleaseNotesSource } from '../shared/releaseNotes'
 import { savePendingReleaseNotes } from './releaseNotesStore'
 import { fetchCloudUpdateNotes } from './updateNotes'
@@ -222,11 +227,7 @@ export function checkForUpdatesManual(): Promise<UpdateCheckResult> {
   checkPromise = (async () => {
     try {
       const result = await autoUpdater.checkForUpdates()
-      return {
-        ok: true,
-        available: Boolean(result?.updateInfo),
-        version: result?.updateInfo?.version
-      }
+      return resolveManualUpdateCheckResult(result)
     } catch (error) {
       return {
         ok: false,
@@ -238,4 +239,19 @@ export function checkForUpdatesManual(): Promise<UpdateCheckResult> {
   })()
 
   return checkPromise
+}
+
+/**
+ * 托盘 / 桌宠右键菜单共用的手动检查入口。
+ * 发现新版本时交给更新卡片和已有的托盘兜底，不重复弹两次；
+ * “已是最新”或检查失败必须给一次可见反馈，否则菜单点击像没反应。
+ */
+export async function checkForUpdatesWithFeedback(): Promise<UpdateCheckResult> {
+  const result = await checkForUpdatesManual()
+  if (!result.ok) {
+    showTrayBalloon('检查更新失败', result.reason || '请稍后重试')
+  } else if (!result.available) {
+    showTrayBalloon('当前已是最新版本', `云驿灵宠 v${app.getVersion()}`)
+  }
+  return result
 }

@@ -13,7 +13,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { shouldSkipPeriodicUpdateCheck } from '../src/shared/updates.ts'
+import {
+  resolveManualUpdateCheckResult,
+  shouldShowUpdateCard,
+  shouldSkipPeriodicUpdateCheck
+} from '../src/shared/updates.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
@@ -32,6 +36,36 @@ check('available 状态跳过周期复查', shouldSkipPeriodicUpdateCheck({ phas
 check('downloading 状态跳过周期复查', shouldSkipPeriodicUpdateCheck({ phase: 'downloading', percent: 42 }, false), true)
 check('downloaded 状态跳过周期复查', shouldSkipPeriodicUpdateCheck({ phase: 'downloaded', version: '0.3.6-beta' }, false), true)
 check('安装请求中跳过周期复查', shouldSkipPeriodicUpdateCheck({ phase: 'not-available' }, true), true)
+
+check('null 状态不显示更新卡片', shouldShowUpdateCard(null), false)
+check('checking 状态不显示更新卡片', shouldShowUpdateCard({ phase: 'checking' }), false)
+check('not-available 状态不显示更新卡片', shouldShowUpdateCard({ phase: 'not-available', version: '0.3.5-beta' }), false)
+check('error 状态不显示空更新卡片', shouldShowUpdateCard({ phase: 'error', message: 'network' }), false)
+check('available 状态显示更新卡片', shouldShowUpdateCard({ phase: 'available', version: '0.3.6-beta' }), true)
+check('downloading 状态显示更新卡片', shouldShowUpdateCard({ phase: 'downloading', percent: 42 }), true)
+check('downloaded 状态显示更新卡片', shouldShowUpdateCard({ phase: 'downloaded', version: '0.3.6-beta' }), true)
+check('available 状态被 dismissed 后不显示更新卡片', shouldShowUpdateCard({ phase: 'available', version: '0.3.6-beta' }, true), false)
+check('downloaded 状态未 dismissed 时显示更新卡片', shouldShowUpdateCard({ phase: 'downloaded', version: '0.3.6-beta' }, false), true)
+
+check('手动检查 null 结果安全返回不可用', resolveManualUpdateCheckResult(null).available, false)
+check('手动检查同版本 updateInfo 存在但 isUpdateAvailable=false 时不误报', resolveManualUpdateCheckResult({
+  isUpdateAvailable: false,
+  updateInfo: { version: '0.3.5-beta' }
+}).available, false)
+check('手动检查 isUpdateAvailable=true 时返回可用', resolveManualUpdateCheckResult({
+  isUpdateAvailable: true,
+  updateInfo: { version: '0.3.6-beta' }
+}).available, true)
+check('手动检查可用时保留版本号', resolveManualUpdateCheckResult({
+  isUpdateAvailable: true,
+  updateInfo: { version: '0.3.6-beta' }
+}).version, '0.3.6-beta')
+
+const notifierSource = fs.readFileSync(path.join(projectRoot, 'src', 'renderer', 'src', 'UpdateNotifier.tsx'), 'utf8')
+const gateCalls = notifierSource.match(/shouldShowUpdateCard\(status,\s*dismissed\)/g) ?? []
+assert.equal(gateCalls.length, 2, 'UpdateNotifier 渲染和设置页底部预留必须共用 shouldShowUpdateCard(status, dismissed)')
+assert.doesNotMatch(notifierSource, /Boolean\(status && !dismissed\)/, '不得再用未排除空状态的旧条件控制设置页底部预留')
+console.log('✓ UpdateNotifier 渲染与设置页底部预留共用 shouldShowUpdateCard 门控')
 
 for (const fileName of ['update_available.mp3', 'update_ready.mp3']) {
   const filePath = path.join(projectRoot, 'src', 'renderer', 'src', 'assets', 'voice', fileName)

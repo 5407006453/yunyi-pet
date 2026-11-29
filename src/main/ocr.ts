@@ -14,6 +14,9 @@ import { getSettingsWindow } from './settingsWindow'
 import {
   compactText,
   findKeywordMatch,
+  findKeywordMatches,
+  normalizeOcrFengyaoAlertStyle,
+  OCR_FENGYAO_ALERT_STYLE_KEY,
   parseKeywordGroups,
   type OcrItemShotResult,
   type OcrKeywordGroup,
@@ -26,14 +29,17 @@ import {
   type OcrStatus,
   type OcrWindowInfo
 } from '../shared/ocr'
+import { defaultFengyaoGroups } from '../shared/ocrLocations'
 import { getQuickEntryWindow } from './quickEntryWindow'
 import { takeStagedOcrImage } from './ocrImageStage'
 import { readClipboardOcrImage } from './clipboardOcr'
 import { captureGameWindow } from './gameWindowCapture'
 import { saveNameEvidence } from './nameEvidence'
 import {
+  broadcastItemForMatch,
   buildMergedPhrase,
   isInCooldown,
+  mergeBroadcastItems,
   sceneForMatch,
   sortBroadcastItems,
   type BroadcastItem
@@ -73,11 +79,16 @@ function resolvePowerShell(): string {
 
 const POWERSHELL_EXE = resolvePowerShell()
 
-const DEFAULT_GROUPS = '蓬莱仙岛=蓬莱,仙岛'
+const DEFAULT_GROUPS = defaultFengyaoGroups('time')
 const DEFAULT_INTERVAL = 1500
 const MIN_INTERVAL = 500
 const MAX_INTERVAL = 10000
 const MATCH_COOLDOWN_MS = 5000
+
+/** 每次出队时读一次设置，设置页切换后下一批立即生效；默认地点播报。 */
+function currentFengyaoAlertStyle() {
+  return normalizeOcrFengyaoAlertStyle(getSetting(OCR_FENGYAO_ALERT_STYLE_KEY))
+}
 
 let monitorTimer: ReturnType<typeof setTimeout> | null = null
 let monitorTickStartedAt = 0
@@ -1318,13 +1329,16 @@ async function recognizeWindow(
 function notifyPetBatch(items: BroadcastItem[], phrase: string): void {
   const win = getPetWindow()
   if (!win || win.isDestroyed()) return
+  // 封妖合并多个地点时，语音只能选一条预录音；优先第一条地点的地点音，
+  // 气泡仍显示合并后的完整地名。voice 显式传给 renderer，避免 scenes[0] 抢走地点。
+  const first = items[0]
   win.webContents.send('pet:event', {
     kind: 'ocr-match',
-    // group 只喂语音：renderer 的 playAiAlert 用它查「地点预置语音」（蓬莱仙岛 等）。
-    // 不能用场景名（封妖/夜叉）拼，否则地点语音会退化成通用「有妖怪啦」。
-    group: items[0]?.match.group ?? '',
+    group: first?.match.group ?? '',
+    voice: first?.voice ?? '',
+    locations: first?.locations ?? [],
     phrase,
-    line: items[0]?.match.line ?? '',
+    line: first?.match.line ?? '',
     at: Date.now(),
     scenes: items.map((item) => item.sceneId)
   })
@@ -1353,7 +1367,16 @@ function queueBroadcast(sourceId: string, item: BroadcastItem): void {
     queue = { items: [], timer: null }
     broadcastQueue.set(sourceId, queue)
   }
-  if (!queue.items.some((existing) => existing.sceneId === item.sceneId)) queue.items.push(item)
+  const existing = queue.items.find((entry) => entry.sceneId === item.sceneId)
+  if (existing) {
+    if (item.sceneId === 'fengyao') {
+      const merged = mergeBroadcastItems(existing, item, currentFengyaoAlertStyle())
+      existing.locations = merged.locations
+      existing.phrase = merged.phrase
+    }
+  } else {
+    queue.items.push(item)
+  }
   // 固定窗口：只在队列首次建立时起一次 2s 定时器，后续命中只入批、不重置计时。
   // 若写成 debounce（每来一条就 clearTimeout 再 setTimeout），合并句会被无限往后顶，
   // 与 ocrBroadcast.groupBroadcasts 的「首个事件后 2000ms」口径不一致。
@@ -1497,12 +1520,13 @@ async function tick(): Promise<void> {
     }
 
     const freshText = takeFreshFrameText(result.text)
-    const match = freshText ? findKeywordMatch(freshText, status.groups) : null
-    status.lastMatch = match
+    const matches = freshText ? findKeywordMatches(freshText, status.groups) : []
+    status.lastMatch = matches[0] ?? null
     await maybeSaveEvidence(result.text, result.sourcePng)
-    if (match) {
+    if (matches.length > 0) {
       const activeTitle = await getActiveWindowTitle()
       const shouldBroadcast = await shouldBroadcastMatch(status.sourceName)
+      const style = currentFengyaoAlertStyle()
       console.log(
         '[ocr-broadcast]',
         JSON.stringify({
@@ -1511,23 +1535,18 @@ async function tick(): Promise<void> {
           sourceName: status.sourceName,
           activeTitle,
           shouldBroadcast,
-          group: match.group,
-          alias: match.alias
+          groups: matches.map((item) => `${item.group}/${item.alias}`),
+          alertStyle: style
         })
       )
       if (shouldBroadcast) {
-        const scene = sceneForMatch(match)
-        const sceneId = scene?.id ?? match.group
-        const cooldownMs = scene?.cooldownMs ?? MATCH_COOLDOWN_MS
-        const now = Date.now()
-        if (!isInCooldown(lastBroadcastAt.get(sceneId), cooldownMs, now)) {
-          queueBroadcast(status.sourceId, {
-            sceneId,
-            name: scene?.name ?? match.group,
-            phrase: scene?.broadcast ?? `${match.group}有妖怪啦`,
-            match,
-            at: now
-          })
+        for (const match of matches) {
+          const item = broadcastItemForMatch(match, Date.now(), style)
+          const cooldownMs = sceneForMatch(match)?.cooldownMs ?? MATCH_COOLDOWN_MS
+          const now = Date.now()
+          if (!isInCooldown(lastBroadcastAt.get(item.sceneId), cooldownMs, now)) {
+            queueBroadcast(status.sourceId, item)
+          }
         }
       }
     }
@@ -1603,6 +1622,31 @@ export async function stopOcrMonitor(emit = true): Promise<OcrStatus> {
     await new Promise((resolve) => setTimeout(resolve, 250))
     emitStatus()
   }
+  return snapshot()
+}
+
+/**
+ * 清除当前截图源：先停止监控，再把主进程内存和持久化配置一起归零。
+ * 只清“当前截图源/框选”，不删除关键词组和高级多窗口名单。
+ */
+export async function clearOcrSource(): Promise<OcrStatus> {
+  await stopOcrMonitor(false)
+  status.sourceId = null
+  status.sourceName = ''
+  status.region = null
+  status.scans = 0
+  status.skipped = 0
+  status.lastAt = null
+  status.lastDurationMs = null
+  status.lastConfidence = null
+  status.lastText = ''
+  status.lastMatch = null
+  status.error = null
+  setSetting(KEY_SOURCE, '')
+  setSetting(KEY_SOURCE_NAME, '')
+  setSetting(KEY_REGION, '')
+  setSetting(KEY_SOURCE_TYPE, '')
+  emitStatus()
   return snapshot()
 }
 

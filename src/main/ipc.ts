@@ -62,7 +62,8 @@ import {
   ocrOnce,
   previewOcrWindow,
   startOcrMonitor,
-  stopOcrMonitor
+  stopOcrMonitor,
+  clearOcrSource
 } from './ocr'
 import type { OcrStartInput } from '../shared/ocr'
 import {
@@ -102,6 +103,7 @@ import { getSendSwitch, kickOutboxTick } from './sync/outboxScheduler'
 import { SEND_SWITCH_KEY } from './sync/sendSwitch'
 import { addRole, getRolesCacheSummary, loadRoles } from './sync/roles'
 import { getOcrFileDebugConfig, runOcrFileDebug } from './ocrDebug'
+import { checkForUpdatesWithFeedback } from './updater'
 
 /**
  * 三层防双击 · 第 2 层（IPC 层一次性令牌）
@@ -146,8 +148,16 @@ export function registerIpc(): void {
     if (typeof key !== 'string' || key.length === 0 || key.length > 128) return false
     if (typeof value !== 'string' || value.length > 4096) return false
     setSetting(key, value)
-    // 同步开关改完立刻让设置页重算（主进程每次发送前都会实时解析，不需要重启）
-    if (key === SEND_SWITCH_KEY) notifySettingsChanged()
+    // 同步开关 / 称呼 / 语音 / 气泡字号改完立刻让各渲染窗重算，不需要重启。
+    if (
+      key === SEND_SWITCH_KEY ||
+      key === 'pet_user_title' ||
+      key === 'voice_enabled' ||
+      key === 'voice_volume' ||
+      key === 'ocr_bubble_font_size'
+    ) {
+      notifySettingsChanged()
+    }
     return true
   })
 
@@ -305,6 +315,11 @@ export function registerIpc(): void {
       manualActive: stats.manualActive,
       onSettings: () => openSettingsWindow(),
       onReport: () => openReportWindow(),
+      onCheckUpdate: () => {
+        void checkForUpdatesWithFeedback().catch((error) => {
+          console.error('[updater] pet menu check failed:', error)
+        })
+      },
       onManualToggle: () => {
         manualToggle()
       },
@@ -417,6 +432,7 @@ export function registerIpc(): void {
 
   ipcMain.handle('ocr:start', (_event, value: unknown) => startOcrMonitor(cleanOcrInput(value)))
   ipcMain.handle('ocr:stop', () => stopOcrMonitor())
+  ipcMain.handle('ocr:clear-source', () => clearOcrSource())
   ipcMain.handle('ocr:once', (_event, value: unknown) => ocrOnce(cleanOcrInput(value)))
 
   // 卡十六：静态图识别调试（仅 YUNYI_OCR_FILE_SOURCE=1 时有内容；否则返回 null / 拒绝）

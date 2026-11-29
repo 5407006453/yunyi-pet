@@ -460,9 +460,9 @@ body[data-view="settings"] {
   position: absolute;
   left: 50%;
   top: 12px;
-  max-width: 264px;
-  padding: 7px 11px;
-  font-size: 12px;
+  max-width: 300px;
+  padding: 8px 12px;
+  font-size: var(--bubble-font-size, 16px);
   line-height: 1.4;
   color: #e8f4f6;
   background: rgba(20, 20, 25, 0.9);
@@ -1089,11 +1089,49 @@ body[data-view="settings"] {
 }
 
 /* ---------- 听市 OCR ---------- */
-.swOcrSec {
-  padding: 16px 16px 18px;
+.swOcrSubtabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 4px;
   border: 1px solid rgba(143, 214, 201, 0.18);
-  border-radius: 14px;
-  background: rgba(9, 30, 34, 0.34);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.swOcrSubtab {
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 15px;
+  background: transparent;
+  color: #a9c6c2;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.swOcrSubtab.active {
+  background: rgba(79, 205, 181, 0.22);
+  color: #b9ffed;
+}
+
+.swOcrSubHint {
+  margin-left: auto;
+  padding-right: 7px;
+  color: #8fb5b0;
+  font-size: 11px;
+}
+
+.swOcrTabPane[hidden] {
+  display: none;
+}
+
+.swOcrSec {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .swOcrNotice {
@@ -1135,13 +1173,416 @@ body[data-view="settings"] {
 }
 
 .swOcrStep {
-  margin: 0 0 16px;
+  margin: 0 0 10px;
+  padding: 14px 15px 16px;
+  border: 1px solid rgba(143, 214, 201, 0.18);
+  border-radius: 14px;
+  background: rgba(9, 30, 34, 0.34);
 }
 
 .swOcrStepTitle {
   margin: 0 0 8px;
   font-size: 13px;
   color: #cfe7e2;
+}
+
+/* 封妖提醒方式：地点播报 / 简洁提醒，二选一 */
+.swOcrAlertModes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 8px 0 10px;
+}
+
+.swOcrAlertMode {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(143, 214, 201, 0.24);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035);
+  color: #dcefeb;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.swOcrAlertMode.active {
+  border-color: rgba(111, 227, 204, 0.72);
+  background: rgba(79, 205, 181, 0.16);
+  box-shadow: 0 0 0 1px rgba(111, 227, 204, 0.18) inset;
+}
+
+.swOcrAlertModeTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e9fffb;
+}
+
+.swOcrAlertModeSample {
+  font-size: 12.5px;
+  color: #b9ffed;
+  line-height: 1.35;
+}
+
+.swOcrAlertModeDesc {
+  display: none;
+}
+
+.swOcrAlertMode.active .swOcrAlertModeDesc {
+  color: #a9d8d0;
+}
+
+.swOcrFontRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.swOcrFontChips {
+  display: inline-flex;
+  gap: 5px;
+  padding: 3px;
+  border: 1px solid rgba(143, 214, 201, 0.2);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.swOcrFontChip {
+  border: 0;
+  border-radius: 7px;
+  padding: 5px 9px;
+  background: transparent;
+  color: #b8d6d1;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.swOcrFontChip.active {
+  background: rgba(79, 205, 181, 0.24);
+  color: #b9ffed;
+}
+
+.swOcrBubblePreview {
+  margin-left: auto;
+  max-width: 300px;
+  padding: 7px 11px;
+  border: 1px solid rgba(120, 220, 220, 0.35);
+  border-radius: 10px;
+  background: rgba(20, 20, 25, 0.9);
+  color: #e8f4f6;
+  line-height: 1.4;
+}
+
+/* 小驿称呼：预设 chips + 自定义输入，样式跟字号 chips 同一套语言 */
+.swTitleChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.swTitleChipWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.swTitleChip {
+  border: 1px solid rgba(143, 214, 201, 0.22);
+  border-radius: 9px;
+  padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.035);
+  color: #b8d6d1;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.swTitleChip.active {
+  border-color: rgba(79, 205, 181, 0.68);
+  background: rgba(79, 205, 181, 0.2);
+  color: #b9ffed;
+}
+
+.swTitleChipDel {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: 1px solid rgba(143, 214, 201, 0.4);
+  border-radius: 50%;
+  background: #142328;
+  color: #a9c8c3;
+  font-size: 11px;
+  line-height: 15px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.swTitleChipDel:hover {
+  border-color: rgba(255, 145, 145, 0.6);
+  color: #ffaaaa;
+}
+
+.swTitlePreview {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin-top: 10px;
+  padding: 8px 11px;
+  border: 1px solid rgba(120, 220, 220, 0.22);
+  border-radius: 9px;
+  background: rgba(20, 20, 25, 0.62);
+  color: #e1f0ee;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.swModal.swConfirmModal {
+  width: min(420px, 100%);
+}
+
+.swConfirmBody {
+  padding: 16px 2px 2px;
+  color: #cfe6e1;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.swModal.swConfirmModal .swBtn:focus,
+.swModal.swConfirmModal .swBtn:focus-visible {
+  outline: 2px solid rgba(79, 205, 181, 0.55);
+  outline-offset: 2px;
+}
+
+.swOcrWindowHint {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 7px 10px;
+  border: 1px solid rgba(143, 214, 201, 0.18);
+  border-radius: 8px;
+  background: rgba(8, 24, 27, 0.72);
+  color: #a9c6c2;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.swOcrWindowHint b {
+  flex: none;
+  color: #b9ffed;
+  font-weight: 600;
+}
+
+.swOcrSubBlockTitle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 14px 0 2px;
+  padding-top: 11px;
+  border-top: 1px solid rgba(143, 214, 201, 0.14);
+}
+
+.swOcrSubBlockTitle > span:first-child {
+  color: #d8eee9;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.swOcrInlineBtn {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: #9fc9c1;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.swOcrExample {
+  margin: 4px 0 0;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.035);
+  color: #9fb6bc;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.swOcrCollapsed {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.025);
+  color: #8fb5b0;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.swOcrDetails {
+  margin-top: 9px;
+  border: 1px solid rgba(143, 214, 201, 0.18);
+  border-radius: 9px;
+  background: rgba(8, 24, 27, 0.6);
+}
+
+.swOcrDetails > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  color: #cfe7e2;
+  font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.swOcrDetails > summary::-webkit-details-marker {
+  display: none;
+}
+
+.swOcrDetails > summary > span:nth-child(2) {
+  color: #8fb5b0;
+  font-size: 11px;
+}
+
+.swOcrDetailsAction {
+  margin-left: auto;
+  color: #9fc9c1;
+  font-size: 11px;
+}
+
+.swOcrDetails[open] > summary {
+  border-bottom: 1px solid rgba(143, 214, 201, 0.14);
+}
+
+.swOcrDetails .swOcrTwo {
+  padding: 10px;
+}
+
+.swOcrPresetBar {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(143, 214, 201, 0.16);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.swOcrPresetTitle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: #d6e8e4;
+  font-size: 12px;
+}
+
+.swOcrPresetTitle span {
+  color: #8fb5b0;
+  font-size: 10.5px;
+}
+
+.swOcrPresetBtns {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-top: 7px;
+}
+
+.swOcrPresetBtn {
+  border: 1px solid rgba(143, 214, 201, 0.2);
+  border-radius: 7px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.035);
+  color: #a9c6c2;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.swOcrPresetBtn.active {
+  border-color: rgba(111, 227, 204, 0.65);
+  background: rgba(79, 205, 181, 0.16);
+  color: #b9ffed;
+}
+
+.swOcrPresetBtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.swOcrPresetMsg {
+  margin-top: 6px;
+  color: #96e8cb;
+  font-size: 11px;
+}
+
+.swOcrHandle {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border: 1px solid #0b1715;
+  border-radius: 2px;
+  background: #7fe3cc;
+  box-shadow: 0 0 0 1px rgba(127, 227, 204, 0.5);
+  transform: translate(-50%, -50%);
+}
+
+.swOcrHandle.h-nw { left: 0; top: 0; cursor: nwse-resize; }
+.swOcrHandle.h-n { left: 50%; top: 0; cursor: ns-resize; }
+.swOcrHandle.h-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.swOcrHandle.h-w { left: 0; top: 50%; cursor: ew-resize; }
+.swOcrHandle.h-e { left: 100%; top: 50%; cursor: ew-resize; }
+.swOcrHandle.h-sw { left: 0; top: 100%; cursor: nesw-resize; }
+.swOcrHandle.h-s { left: 50%; top: 100%; cursor: ns-resize; }
+.swOcrHandle.h-se { left: 100%; top: 100%; cursor: nwse-resize; }
+
+.swOcrLocationBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+
+.swOcrLocationMeta {
+  color: #8fb5b0;
+  font-size: 11.5px;
+}
+
+.swLocationTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 8px;
+}
+
+.swLocationTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid rgba(143, 214, 201, 0.18);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #bfe2dc;
+  font-size: 11.5px;
+}
+
+.swLocationTag b {
+  color: #96e8cb;
+  font-weight: 600;
+}
+
+.swLocationTag i {
+  color: #8fb5b0;
+  font-style: normal;
 }
 
 .swTypeSegment {
@@ -1352,7 +1793,7 @@ body[data-view="settings"] {
   border: 1px solid rgba(143, 214, 201, 0.28);
   border-radius: 12px;
   background: #08161a;
-  max-height: 460px;
+  max-height: 260px;
   overflow: auto;
 }
 
@@ -1377,7 +1818,8 @@ body[data-view="settings"] {
   border: 2px solid #6fe3cc;
   background: rgba(111, 227, 204, 0.16);
   box-shadow: 0 0 0 9999px rgba(3, 10, 12, 0.22);
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: move;
 }
 
 .swOcrEmpty {
@@ -1539,6 +1981,14 @@ body[data-view="settings"] {
 @media (max-width: 700px) {
   .swOcrTwo {
     grid-template-columns: 1fr;
+  }
+
+  .swOcrAlertModes {
+    grid-template-columns: 1fr;
+  }
+
+  .swOcrBubblePreview {
+    margin-left: 0;
   }
 }
 

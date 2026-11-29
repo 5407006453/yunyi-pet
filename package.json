@@ -1,6 +1,6 @@
 {
   "name": "yunyi-pet",
-  "version": "0.3.5-beta",
+  "version": "0.3.6-beta",
   "private": true,
   "description": "云驿灵宠 · 梦幻云驿阁桌面助手（P0-D1 骨架）",
   "main": "out/main/index.js",
@@ -67,6 +67,7 @@
     "files": [
       "out/**/*",
       "package.json",
+      "build/icon.ico",
       "resources/pet-mask.png",
       "resources/pet-mask-otter.png",
       "resources/icon.png",
@@ -106,6 +107,7 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/icon.ico",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "云驿灵宠"

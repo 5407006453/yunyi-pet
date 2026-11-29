@@ -11,9 +11,13 @@
  *   click_<情绪>     点小驿时的应答，情绪见 VoiceKey
  *   remind_<类别>    提醒到点，见 REMINDER_VOICES（帮战/飞贼/帮派资材/每日日常/通用…）
  *   alert_<场景>     OCR 命中，见 SCENE_VOICES（宝宝/抓鬼/夜叉/天罡地煞/答题）
- *   alert_<地点>     封妖按地点播报（蓬莱仙岛/北俱芦洲/麒麟山/碗子山/波月洞/盘丝洞/傲来国/女儿国）
- *   alert_generic    以上都匹配不到时的兜底「有妖怪啦」
+ *   alert_<地点>     封妖按地点播报：完整地点名或简称都从地点表归一
+ *   alert_generic    以上都匹配不到时的兜底「有妖怪了」
+ *   title_<称呼>     预置称呼短音：少侠/主人，命中提醒前先播
  */
+
+import { findFengyaoLocation } from '../../shared/ocrLocations'
+import { normalizeUserTitle } from './userTitle'
 
 const CLIP_MODULES = import.meta.glob('./assets/voice/**/*.{wav,mp3,ogg}', {
   eager: true,
@@ -100,16 +104,22 @@ const SCENE_VOICES: Record<string, string> = {
   dati: 'alert_dati'
 }
 
-/** 封妖地点 → 语音名（地点由关键词组名带出，例如「蓬莱仙岛」） */
+/** 封妖地点 → 语音名（地点由关键词组名带出；支持完整名与简称） */
 const LOCATION_VOICES: Record<string, string> = {
-  蓬莱仙岛: 'alert_penglai',
+  建邺城: 'alert_jianye',
+  江南野外: 'alert_jiangnan',
+  大唐国境: 'alert_datangguojing',
+  大唐境外: 'alert_datangjingwai',
+  傲来国: 'alert_aolai',
+  长寿郊外: 'alert_changshou',
+  朱紫国: 'alert_zhuziguo',
   北俱芦洲: 'alert_beiju',
   麒麟山: 'alert_qilin',
+  蓬莱仙岛: 'alert_penglai',
   碗子山: 'alert_wanzi',
-  波月洞: 'alert_boyue',
-  盘丝洞: 'alert_pansi',
-  傲来国: 'alert_aolai',
-  女儿国: 'alert_nver'
+  柳林坡: 'alert_liulin',
+  比丘国: 'alert_biqiu',
+  波月洞: 'alert_boyue'
 }
 
 /** 设置页里给用户看的语音包名字 */
@@ -117,12 +127,22 @@ export const AI_ALERT_VOICE_NAME = '小驿 AI · 少女音'
 export const AI_ALERT_SAMPLE_GROUP = '蓬莱仙岛'
 export const AI_ALERT_GENERIC_LABEL = '通用提醒'
 
+/**
+ * 已配好语音的称呼。只支持预录音频，用户自定义称呼默认只进文字；
+ * 没有素材时不要用另一套 TTS 硬读，避免和少女音割裂。
+ */
+export const TITLE_VOICE_CLIPS: Record<string, string> = {
+  少侠: 'title_shaoxia',
+  主人: 'title_zhuren'
+}
+
 /** 提醒可选的语音（设置页「提醒」每条一个下拉） */
 export const REMINDER_VOICE_OPTIONS: { key: VoiceKey; label: string }[] = [
   { key: 'war', label: '帮战开始啦' },
   { key: 'feizei', label: '飞贼来啦' },
   { key: 'zicai', label: '帮派资材刷新' },
   { key: 'daily', label: '每日日常到点' },
+  { key: 'hourly', label: '整点喝水' },
   { key: 'remind', label: '通用提醒' }
 ]
 
@@ -163,47 +183,84 @@ function normalizeGroup(group: string): string {
   return key
 }
 
-function playUrl(url: string | undefined, volume: number): boolean {
-  if (!url) return false
-  try {
-    if (current) {
-      current.pause()
+/** 顺序播放多条音频；称呼短音结束后再播提醒音，不重叠。 */
+function playUrls(urls: (string | undefined)[], volume: number): boolean {
+  const list = urls.filter((url): url is string => Boolean(url))
+  if (!list.length) return false
+
+  if (current) {
+    current.pause()
+    current = null
+  }
+
+  let index = 0
+  const playNext = (): void => {
+    if (index >= list.length) {
       current = null
+      return
     }
-    const audio = new Audio(url)
+    const audio = new Audio(list[index])
     audio.volume = Math.min(1, Math.max(0, volume))
     current = audio
-    audio.addEventListener(
-      'ended',
-      () => {
-        if (current === audio) current = null
-      },
-      { once: true }
-    )
-    void audio.play().catch(() => {
-      // 系统禁音 / 设备被占用时静默失败，不弹错
-    })
-    return true
-  } catch {
-    return false
+    let finished = false
+    const finish = (): void => {
+      if (finished) return
+      finished = true
+      if (current !== audio) return
+      index += 1
+      playNext()
+    }
+    audio.addEventListener('ended', finish, { once: true })
+    audio.addEventListener('error', finish, { once: true })
+    void audio.play().catch(() => finish())
   }
+
+  playNext()
+  return true
+}
+
+function playUrl(url: string | undefined, volume: number): boolean {
+  return playUrls([url], volume)
+}
+
+function resolveAlertUrl(hint: string): string | undefined {
+  const key = normalizeGroup(hint)
+
+  // 主进程已明确给出通用音/地点音文件名时，直接按文件名播放，避免被 scenes[0] 抢走。
+  if (key.startsWith('alert_') && CLIP_URLS[key]) return CLIP_URLS[key]
+
+  const sceneName = SCENE_VOICES[key]
+  if (sceneName && CLIP_URLS[sceneName]) return CLIP_URLS[sceneName]
+
+  const locationName = LOCATION_VOICES[key] ?? LOCATION_VOICES[findFengyaoLocation(key)?.name ?? '']
+  if (locationName && CLIP_URLS[locationName]) return CLIP_URLS[locationName]
+
+  return CLIP_URLS.alert_generic
 }
 
 /**
  * 播放 OCR 命中的 AI 语音。查找顺序：
- * 场景（baby/ghost/yacha/xingxiu/dati） → 封妖地点（蓬莱仙岛…） → alert_generic。
- * `hint` 可以是 sceneId，也可以是关键词组名/地点名，两者都试一遍。
+ * 显式 alert_* 文件名 → 场景（baby/ghost/yacha/xingxiu/dati）
+ * → 封妖地点（完整名/简称都归一） → alert_generic。
+ *
+ * `title` 只在预置少侠/主人且已装音频时作为前缀短音播放；
+ * 任意自定义称呼不硬塞进录音，避免音色割裂。
+ * `hint` 可以是 sceneId、关键词组名、地点名，也可以是 alert_generic。
  */
-export function playAiAlert(hint: string, enabled: boolean, volume: number): boolean {
+export function playAiAlert(
+  hint: string,
+  enabled: boolean,
+  volume: number,
+  title?: string | null
+): boolean {
   if (!enabled) return false
-  const key = normalizeGroup(hint)
-  const sceneName = SCENE_VOICES[key]
-  if (sceneName && CLIP_URLS[sceneName]) return playUrl(CLIP_URLS[sceneName], volume)
+  const alertUrl = resolveAlertUrl(hint)
+  if (!alertUrl) return false
 
-  const locationName = LOCATION_VOICES[key]
-  if (locationName && CLIP_URLS[locationName]) return playUrl(CLIP_URLS[locationName], volume)
-
-  return playUrl(CLIP_URLS.alert_generic, volume)
+  const normalizedTitle = normalizeUserTitle(title)
+  const titleClip = normalizedTitle ? TITLE_VOICE_CLIPS[normalizedTitle] : undefined
+  const titleUrl = titleClip ? CLIP_URLS[titleClip] : undefined
+  return playUrls([titleUrl, alertUrl], volume)
 }
 
 export function playVoice(key: VoiceKey, enabled: boolean, volume: number): boolean {
