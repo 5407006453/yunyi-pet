@@ -39,14 +39,15 @@ body[data-view="settings"] {
 }
 
 /* 贴边探头：外层负责歪头旋转，内层负责呼吸浮动，两层分开互不打架 */
-/* 264×300 = 胸像构图（2026-11-27）。改这里必须同步 src/main/window.ts 的 PET_BOX。
-   原先是 264×264 正方形，全身立绘塞进去只剩一根手指宽，脸看不清。 */
+/* 尺寸全部来自 .stage 上的 CSS 变量（唯一真值源是 src/shared/petLayout.ts）。
+   改造前这里写死 264×300 胸像框，全身立绘塞进去只剩一根手指宽；现在半身 / 全身
+   与各尺寸档共用同一套规则，改档位只改变量，不动 CSS。 */
 .petWrap {
   position: absolute;
-  top: 4px;
-  left: 28px;
-  width: 264px;
-  height: 300px;
+  top: var(--pet-top, 4px);
+  left: var(--pet-left, 28px);
+  width: var(--pet-w, 264px);
+  height: var(--pet-h, 300px);
   pointer-events: none;
   transform-origin: 50% 97%;
   transform: rotate(0deg);
@@ -57,26 +58,30 @@ body[data-view="settings"] {
   contain: layout paint;
 }
 
-/* 方案 B（恒定 320 窗宽）：收起态只把立绘平移出屏外一半，露出 145px；
+/* 方案 B（窗口宽高恒定）：收起态只把立绘平移出屏外一部分，露出 revealWidth
+   （0.60×立绘宽：露头肩和整张脸，躯干四肢大部藏出屏外）。
    窗口本身从不改 bounds，因此不会出现白底/黑影闪过。
-   左侧：left -119 → 可见窗口 0..145；右侧：left 175 → 可见 175..320。
-   歪头 24°：旋转轴在 (50%, 97%)（264×300 时 y≈291），脸中心 y≈108，
-   横移 ≈ sin(24°)·183 ≈ 74px，正好把脸送进 119..264 的可见区。
-   三处必须同步：这里、src/main/window.ts 的 COLLAPSED_ROT、PetView.tsx 的 COLLAPSED_ROT。 */
+   位移与歪头角度由 --shift-* / --rot-* 提供；主进程 hitCollapsedPetLocal 用同一组数
+   反算掩码坐标，三处（petLayout / CSS / 命中）永远同一个来源。 */
 .stage[data-snap='left'][data-expanded='false'] .petWrap {
-  left: -119px;
-  transform: rotate(24deg);
+  left: calc(var(--pet-left, 28px) + var(--shift-left, -147px));
+  transform: rotate(var(--rot-left, 24deg));
 }
 
 .stage[data-snap='right'][data-expanded='false'] .petWrap {
-  left: 175px;
-  transform: rotate(-24deg);
+  left: calc(var(--pet-left, 28px) + var(--shift-right, 147px));
+  transform: rotate(var(--rot-right, -24deg));
+}
+
+/* 切档瞬间禁用过渡：窗口尺寸是瞬变的，立绘若还慢慢滑 0.32s 会先错位再归位 */
+.stage[data-switching='true'] .petWrap {
+  transition: none;
 }
 
 /* 展开/探头：立绘回到基准位、摆正，完整露出（同一窗口内纯 CSS 滑出） */
 .stage[data-expanded='true'] .petWrap[data-snap='left'],
 .stage[data-expanded='true'] .petWrap[data-snap='right'] {
-  left: 28px;
+  left: var(--pet-left, 28px);
   transform: rotate(0deg);
 }
 
@@ -91,10 +96,49 @@ body[data-view="settings"] {
   image-rendering: high-quality;
   image-rendering: auto;
   filter: drop-shadow(0 6px 12px rgba(20, 40, 60, 0.3));
-  animation: float 4s ease-in-out infinite;
   pointer-events: none;
   will-change: transform;
   backface-visibility: hidden;
+}
+
+/* 呼吸层：立绘与眨眼叠加层都放在这一层里，两张图共用同一个 transform，
+   否则眼睛会在呼吸时跟脸错开。 */
+.petBreathe {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform;
+  animation: float 5.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+/* 眨眼叠加层：与原图同尺寸同定位，只有两个眼部椭圆里有像素；闭眼瞬间显示，
+   盖住下层张开的眼睛。只改 opacity，不做任何位移，绝不会跟脸错位。 */
+.pet.petBlink {
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+
+.stage[data-blink='true'] .pet.petBlink {
+  opacity: 1;
+  transition: opacity 110ms ease-in;
+}
+
+/* 坐姿层：与站姿主图同框叠放（同一层 .petBreathe 里），切姿态只做交叉淡变。
+   不换 src 的原因：换图会先白一帧，而窗口此刻正在变矮，白闪+跳动叠在一起很难看。 */
+.pet.petSit {
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 260ms ease-out;
+}
+
+.stage[data-pose='sit'] .pet:not(.petSit) {
+  opacity: 0;
+  transition: opacity 260ms ease-in;
+}
+
+.stage[data-pose='sit'] .pet.petSit {
+  opacity: 1;
+  transition: opacity 200ms ease-in;
 }
 
 /* 自动同步的小云朵：只在头顶飘 2.4 秒，不抢气泡、不改变窗口尺寸 */
@@ -133,15 +177,128 @@ body[data-view="settings"] {
   }
 }
 
-/* 只上下浮动，不再左右旋转：0.6° 的旋转会让整张图每帧重采样，白毛边缘就是这么糊的 */
+/* 只上下浮动，不再左右旋转：0.6° 的旋转会让整张图每帧重采样，白毛边缘就是这么糊的。
+   幅度由 --breathe 给（按档位算），节奏做成"深吸—屏一下—慢呼"的不对称曲线，
+   匀速正弦看起来像机器在上下搬运。 */
 @keyframes float {
   0%,
   100% {
     transform: translateY(0);
   }
-  50% {
-    transform: translateY(-7px);
+  36% {
+    transform: translateY(calc(var(--breathe, 7px) * -1));
   }
+  58% {
+    transform: translateY(calc(var(--breathe, 7px) * -0.84));
+  }
+}
+
+/* 贴左收起：整层水平镜像朝右（面向屏内）。单独一层，避免和 .petBody 动作动画、
+   .petBreathe 呼吸动画的 transform 互相覆盖；贴右保持原图朝向，不翻转。 */
+.petFlip {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+.stage[data-snap='left'][data-expanded='false'] .petFlip {
+  transform: scaleX(-1);
+}
+
+/* ---- 一次性小动作（中间层 petBody） ---- */
+/* 三层分工：.petWrap 管贴边位移与歪头、.petBody 管一次性动作、.pet(img) 管呼吸
+   分开是因为 transform 会被 animation 整体覆盖，写在同一层上会互相打架。 */
+.petBody {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 96%;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.stage[data-act='poke'] .petBody {
+  animation: petPoke 0.46s cubic-bezier(0.34, 1.56, 0.64, 1) 1;
+}
+
+.stage[data-act='sway'] .petBody {
+  animation: petSway 1.7s ease-in-out 1;
+}
+
+/* 自主动作 A：每隔几十秒"看她一眼"——整只微微放大又退回去，
+   幅度压得很小（4.5%），像呼吸忽然深了一下，不像在抽搐。 */
+.stage[data-act='bump'] .petBody {
+  animation: petBump 0.78s cubic-bezier(0.33, 0.9, 0.55, 1) 1;
+}
+
+@keyframes petBump {
+  0% {
+    transform: scale(1) translateY(0);
+  }
+  32% {
+    transform: scale(1.045) translateY(-0.8%);
+  }
+  58% {
+    transform: scale(1.028) translateY(-0.3%);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* 被戳：从脚底往上弹一下，像被手指点了一下肩膀 */
+@keyframes petPoke {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.035) translateY(-1.2%);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* 自己晃一下：只做重心下沉 + 回弹，不带任何旋转 —— 绕脚底转 1° 在近千像素高的人身上
+   看起来像整个人往后仰，站长实测评价是"后仰动作很奇怪"。 */
+@keyframes petSway {
+  0% {
+    transform: translateY(0) scaleY(1);
+  }
+  30% {
+    transform: translateY(0.7%) scaleY(0.992);
+  }
+  64% {
+    transform: translateY(-0.2%) scaleY(1.004);
+  }
+  100% {
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+/* ---- 脚下接地阴影 ---- */
+/* 只在全身形态出现（半身胸像是"贴纸"，脚下没有地面）。没有它整张立绘会显得悬空漂浮。 */
+.petShadow {
+  display: none;
+}
+
+.stage[data-frame='full'] .petShadow {
+  display: block;
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--pet-h, 360px) * 0.035);
+  width: 34%;
+  height: calc(var(--pet-h, 360px) * 0.026);
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(12, 22, 30, 0.46) 0%,
+    rgba(12, 22, 30, 0.2) 56%,
+    rgba(12, 22, 30, 0) 74%
+  );
+  filter: blur(2px);
+  pointer-events: none;
 }
 
 /* 面板默认收起，双击小驿展开 */
@@ -477,6 +634,27 @@ body[data-view="settings"] {
   z-index: 3;
 }
 
+/* 坐姿：人物面朝左，气泡挪到脸左侧、嘴巴旁（左前方），不再扣在头顶压住猫耳。
+   锚点用相对立绘框的百分比，随档位缩放；左对齐，取消默认的水平居中平移。 */
+.stage[data-pose='sit'] .bubble {
+  left: 5%;
+  top: 18%;
+  transform: none;
+  max-width: 220px;
+  animation: bubbleInSit 0.22s ease-out 16ms backwards;
+}
+
+@keyframes bubbleInSit {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 @keyframes bubbleIn {
   from {
     opacity: 0;
@@ -622,6 +800,8 @@ body[data-view="settings"] {
   padding: 18px 2px 34px;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
+  /* 关掉滚动锚定：切 tab / 图片解码后不要自己往下窜 */
+  overflow-anchor: none;
 }
 
 .swPanel[hidden] {
@@ -1022,6 +1202,17 @@ body[data-view="settings"] {
   background: rgba(255, 255, 255, 0.05);
 }
 
+/* 档位多的分段（全身 1×/1.25×/1.5×/2×/2.5×/3×）：按钮收窄，必要时换行，别把行撑破 */
+.swSeg[data-wide] {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.swSeg[data-wide] .swSegBtn {
+  min-width: 52px;
+  padding: 0 8px;
+}
+
 .swSegBtn {
   appearance: none;
   min-width: 64px;
@@ -1039,8 +1230,7 @@ body[data-view="settings"] {
 .swSegBtn[data-on='true'] {
   border-color: #5fcfbe;
   background: rgba(95, 207, 190, 0.24);
-  color: #e9fbf7;
-  font-weight: 700;
+  color: #e9fbf7;  font-weight: 700;
 }
 
 .swSegBtn:hover {
@@ -3037,9 +3227,10 @@ input[type="checkbox"] {
 
 /* ---------------- P0-D3 表情状态机 / 待确认气泡 ---------------- */
 
-/* 解析那一下：复用待机立绘，靠轻微前倾 + 眨眼式明暗做出"她在算"的感觉 */
+/* 解析那一下：复用待机立绘，靠轻微前倾 + 眨眼式明暗做出"她在算"的感觉
+   （呼吸由外层 .petBreathe 统一负责，这里只管表情动作，不再和 float 拼在一起） */
 .pet.mood-thinking {
-  animation: float 4s ease-in-out infinite, thinkingTilt 0.9s ease-in-out infinite;
+  animation: thinkingTilt 0.9s ease-in-out infinite;
 }
 
 @keyframes thinkingTilt {
@@ -3060,7 +3251,7 @@ input[type="checkbox"] {
  * 等 exp_ok / exp_warn 换上真正的差分图时，这两条可以留着，动作+表情不冲突。
  */
 .pet.mood-ok {
-  animation: float 4s ease-in-out infinite, okNod 0.7s ease-out 1;
+  animation: okNod 0.7s ease-out 1;
 }
 
 @keyframes okNod {
@@ -3079,7 +3270,46 @@ input[type="checkbox"] {
 }
 
 .pet.mood-warn {
-  animation: float 4s ease-in-out infinite, warnShake 0.5s ease-in-out 1;
+  animation: warnShake 0.5s ease-in-out 1;
+}
+
+/*
+ * 全身档专用：整张立绘近千像素高，任何 rotate（哪怕 1.2°）看起来都像整个人往后仰倒，
+ * 站长实测评价就是"后仰动作很奇怪"。所以全身档把旋转全部去掉：
+ * 思考只做明暗呼吸，警告只做横向顿挫。
+ */
+.stage[data-frame='full'] .pet.mood-thinking {
+  animation: fullThinkGlow 1.6s ease-in-out infinite;
+}
+
+@keyframes fullThinkGlow {
+  0%,
+  100% {
+    filter: drop-shadow(0 6px 12px rgba(20, 40, 60, 0.3)) brightness(1);
+  }
+  50% {
+    filter: drop-shadow(0 6px 12px rgba(20, 40, 60, 0.3)) brightness(1.1);
+  }
+}
+
+.stage[data-frame='full'] .pet.mood-warn {
+  animation: fullWarnNudge 0.5s ease-in-out 1;
+}
+
+@keyframes fullWarnNudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-6px);
+  }
+  50% {
+    transform: translateX(6px);
+  }
+  75% {
+    transform: translateX(-3px);
+  }
 }
 
 @keyframes warnShake {
@@ -3539,6 +3769,314 @@ input[type="checkbox"] {
   color: #0c1a1c;
   background: #7ce8d6;
   font-weight: 700;
+}
+
+/* 小驿设置：立绘卡（每张带效果图），点哪张，卡下面就是它自己的设置。
+   两列、按列优先填充：左列从上到下是白丝小驿、黑丝ver（同一只的两个立绘上下相邻），
+   右列是水獭娘。 */
+.swSkinHeroGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: row;
+  align-items: start;
+  gap: 12px;
+  margin: 18px 0 8px;
+}
+
+.swSkinHero {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  border-radius: 14px;
+  border: 1px solid rgba(120, 200, 210, 0.22);
+  background: rgba(20, 34, 40, 0.6);
+  color: #dceaf0;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+.swSkinHero:hover {
+  border-color: rgba(120, 220, 210, 0.5);
+  transform: translateY(-1px);
+}
+
+.swSkinHero[data-on='true'] {
+  border-color: rgba(120, 240, 220, 0.85);
+  background: rgba(24, 48, 52, 0.8);
+  box-shadow: 0 0 0 1px rgba(120, 240, 220, 0.25) inset;
+}
+
+/* 效果图：卡片左边一张小图，名字文字摆在图右侧 */
+.swSkinHeroFrame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 72px;
+  height: 88px;
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 50% 88%, rgba(120, 240, 220, 0.16), rgba(120, 240, 220, 0) 66%),
+    rgba(10, 20, 26, 0.42);
+  overflow: hidden;
+}
+
+.swSkinHeroShot {
+  height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+  image-rendering: -webkit-optimize-contrast;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.42));
+}
+
+.swSkinHeroText {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding-right: 34px;
+}
+
+.swSkinHeroName {
+  font-size: 15px;
+  font-weight: 700;
+  color: #dceaf0;
+}
+
+.swSkinHeroTag {
+  font-size: 11px;
+  color: #8fa6bc;
+}
+
+.swSkinHeroHint {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #7ce8d6;
+}
+
+/* 卡下面的设置面板：同一套青色描边，像是从卡片里长出来的 */
+.swSkinPanel {
+  margin-top: 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(120, 240, 220, 0.45);
+  background: rgba(16, 30, 36, 0.72);
+  overflow: hidden;
+}
+
+.swSkinPanelHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 14px;
+  border: 0;
+  border-bottom: 1px solid rgba(120, 240, 220, 0.16);
+  background: rgba(24, 48, 52, 0.62);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.swSkinPanelHead:hover {
+  background: rgba(30, 60, 64, 0.72);
+}
+
+.swSkinPanelArrow {
+  margin-left: auto;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  color: #9fe5d8;
+  background: rgba(120, 240, 220, 0.1);
+  transition: transform 0.24s ease;
+}
+
+.swSkinPanelArrow[data-open='true'] {
+  transform: rotate(180deg);
+}
+
+.swSkinPanelName {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #a9e8dc;
+}
+
+.swSkinPanelFold {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+/* 折叠体：grid 行高 0fr ↔ 1fr，高度过度平滑，收起时子元素仍参与布局但被裁掉 */
+.swSkinPanelBody {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.28s ease;
+}
+
+.swSkinPanelBody[data-open='true'] {
+  grid-template-rows: 1fr;
+}
+
+.swSkinPanelInner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.swSkinPanelPad {
+  padding: 12px 14px 16px;
+}
+
+/* 效果图：放在这只立绘自己的设置上面，先看人再调参数 */
+.swSkinShotWrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 152px;
+  margin: 0 0 4px;
+  padding: 8px 0 4px;
+  border-radius: 12px;
+  background: radial-gradient(
+    circle at 50% 92%,
+    rgba(120, 240, 220, 0.16),
+    rgba(120, 240, 220, 0) 62%
+  );
+}
+
+.swSkinShotBig {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  image-rendering: -webkit-optimize-contrast;
+  filter: drop-shadow(0 12px 26px rgba(0, 0, 0, 0.48));
+}
+
+.swSkinPanelTitle {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #9fe5d8;
+}
+
+.swSkinPanelTitle:first-child {
+  margin-top: 0;
+}
+
+/* 坐姿：用立绘缩略图做选择卡，比"开/关"两个按钮直观 */
+/* 坐姿按皮肤分组：一行一个皮肤，行内两张站/坐大卡；当前使用中的那组描边更亮 */
+.swPoseGroups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.swPoseGroup {
+  padding: 10px 12px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(120, 240, 220, 0.18);
+  background: rgba(10, 22, 28, 0.4);
+}
+
+.swPoseGroup[data-live='true'] {
+  border-color: rgba(120, 240, 220, 0.42);
+  background: rgba(16, 34, 40, 0.6);
+}
+
+.swPoseGroupHead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+
+.swPoseGroupName {
+  font-size: 13px;
+  font-weight: 700;
+  color: #a9e8dc;
+}
+
+.swPoseGroup[data-live='false'] .swPoseGroupName {
+  color: #8fb6ba;
+}
+
+.swPoseHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.swPoseCards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.swPoseCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 10px 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(120, 200, 210, 0.22);
+  background: rgba(20, 34, 40, 0.6);
+  color: #dceaf0;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+.swPoseCard:hover:not(:disabled) {
+  border-color: rgba(120, 220, 210, 0.5);
+  transform: translateY(-1px);
+}
+
+.swPoseCard[data-on='true'] {
+  border-color: rgba(120, 240, 220, 0.85);
+  background: rgba(24, 48, 52, 0.8);
+  box-shadow: 0 0 0 1px rgba(120, 240, 220, 0.25) inset;
+}
+
+.swPoseCard:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.swPoseShot {
+  width: 100%;
+  height: 112px;
+  object-fit: contain;
+  image-rendering: -webkit-optimize-contrast;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.35));
+}
+
+.swPoseName {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.swPoseSub {
+  font-size: 11px;
+  color: #8fa6bc;
 }
 
 .swNote {

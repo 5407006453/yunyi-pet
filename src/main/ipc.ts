@@ -41,6 +41,12 @@ import {
   setPreferredSide,
   getSkinId,
   setPetSkin,
+  getStandId,
+  setPetStand,
+  getPetLayout,
+  setPetFrame,
+  setPetScale,
+  setPetPose,
   getPetWindow,
   diagState
 } from './window'
@@ -101,6 +107,8 @@ import {
 import { getLocalOutboxStats, getLocalSyncStats, syncUnsyncedTrades } from './sync/syncService'
 import { getSendSwitch, kickOutboxTick } from './sync/outboxScheduler'
 import { SEND_SWITCH_KEY } from './sync/sendSwitch'
+import { SETTING_PET_ACTIONS, SETTING_PET_SIT } from '../shared/petAction'
+import { PET_SKINS, PET_STANDS, type PetSkinId, type PetStandId } from '../shared/petConfig'
 import { addRole, getRolesCacheSummary, loadRoles } from './sync/roles'
 import { getOcrFileDebugConfig, runOcrFileDebug } from './ocrDebug'
 import { checkForUpdatesWithFeedback } from './updater'
@@ -154,7 +162,9 @@ export function registerIpc(): void {
       key === 'pet_user_title' ||
       key === 'voice_enabled' ||
       key === 'voice_volume' ||
-      key === 'ocr_bubble_font_size'
+      key === 'ocr_bubble_font_size' ||
+      key === SETTING_PET_ACTIONS ||
+      key === SETTING_PET_SIT
     ) {
       notifySettingsChanged()
     }
@@ -574,6 +584,7 @@ export function registerIpc(): void {
   ipcMain.handle('pet:skin-list', () => ({
     skins: [
       { id: 'xiaoyi', name: '小驿', tag: '白发机能猫娘 · 原画 1536' },
+      { id: 'heisi', name: '黑丝ver', tag: '黑丝过膝袜 · 同款机能外套' },
       { id: 'otter', name: '水獭娘', tag: 'Q 版四头身 · 新皮肤验证' }
     ],
     current: getSkinId()
@@ -581,12 +592,51 @@ export function registerIpc(): void {
 
   ipcMain.handle('pet:skin-set', (_event, raw: unknown) => {
     const id = typeof raw === 'string' ? raw : ''
-    if (id !== 'xiaoyi' && id !== 'otter') {
+    // 合法 id 一律以 shared 的白名单为准，别在这里另抄一份（加皮肤会漏掉）
+    if (!(PET_SKINS as readonly string[]).includes(id)) {
       return { skinId: getSkinId(), ok: false, reason: '未知形象 id' }
     }
-    setPetSkin(id)
+    setPetSkin(id as PetSkinId)
     notifySettingsChanged()
     return { skinId: id, ok: true, reason: `已切换为 ${id}，即时生效` }
+  })
+
+  /* ---------------- 站姿变体切换 ---------------- */
+  ipcMain.handle('pet:stand-get', () => getStandId())
+
+  ipcMain.handle('pet:stand-set', (_event, raw: unknown) => {
+    const id = typeof raw === 'string' ? raw : ''
+    if (!(PET_STANDS as readonly string[]).includes(id)) {
+      return { standId: getStandId(), ok: false, reason: '未知站姿 id' }
+    }
+    setPetStand(id as PetStandId)
+    notifySettingsChanged()
+    return { standId: id, ok: true, reason: `已切换站姿 ${id}` }
+  })
+
+  /* ---------------- 立绘形态与大小（半身 / 全身 · 多档，即时生效） ---------------- */
+  ipcMain.handle('pet:layout-get', () => getPetLayout())
+
+  ipcMain.handle('pet:frame-set', (_event, raw: unknown) => {
+    if (raw !== 'bust' && raw !== 'full') return { ok: false, layout: getPetLayout() }
+    const layout = setPetFrame(raw)
+    notifySettingsChanged()
+    return { ok: true, layout }
+  })
+
+  ipcMain.handle('pet:scale-set', (_event, raw: unknown) => {
+    const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN
+    if (!Number.isFinite(n)) return { ok: false, layout: getPetLayout() }
+    const layout = setPetScale(n)
+    notifySettingsChanged()
+    return { ok: true, layout }
+  })
+
+  /** 姿态切换（站姿 ⇄ 坐凳子）：由渲染层的自主行为发起，不落盘 */
+  ipcMain.handle('pet:pose-set', (_event, raw: unknown) => {
+    if (raw !== 'sit' && raw !== 'stand') return { ok: false, layout: getPetLayout() }
+    const layout = setPetPose(raw)
+    return { ok: layout.pose === raw, layout }
   })
 
   /* ---------------- 今日战报（P2，纯本地） ---------------- */

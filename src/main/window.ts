@@ -4,12 +4,27 @@ import { getSetting, setSetting } from './store/wasmSqlite'
 import {
   normalizeSide,
   normalizeSkin,
+  normalizeStand,
   SETTING_PET_SIDE,
   SETTING_PET_SKIN,
+  SETTING_PET_STAND,
   PET_SKINS,
+  DEFAULT_PET_STAND,
   type PetSide,
-  type PetSkinId
+  type PetSkinId,
+  type PetStandId
 } from '../shared/petConfig'
+import {
+  DEFAULT_PET_FRAME,
+  SETTING_PET_FRAME,
+  SETTING_PET_SCALE,
+  normalizeFrame,
+  normalizeScale,
+  resolvePetLayout,
+  type PetFrame,
+  type PetLayout,
+  type PetPose
+} from '../shared/petLayout'
 
 let petWindow: BrowserWindow | null = null
 
@@ -21,18 +36,43 @@ export function getPreferredSide(): PetSide {
 /** 当前形象（默认小驿）。素材由渲染层按 id 查表，主进程只管 id 和掩码。 */
 let skinId: PetSkinId = 'xiaoyi'
 
+/** 当前站姿变体（同一皮肤下的动作）。主进程只管 id 与对应命中掩码。 */
+let standId: PetStandId = DEFAULT_PET_STAND
+
 export function getSkinId(): PetSkinId {
   return skinId
 }
 
-/** 换装：改设置 → 重建命中掩码 → 通知渲染层换图。即时生效，不用重启。 */
+export function getStandId(): PetStandId {
+  return standId
+}
+
+/** 换装：改设置 → 重算档位几何 → 重建命中掩码 → 通知渲染层换图。即时生效，不用重启。 */
 export function setPetSkin(next: PetSkinId): void {
   skinId = normalizeSkin(next)
   setSetting(SETTING_PET_SKIN, skinId)
+  // 站姿变体按皮肤各自一套，跨皮肤不沿用：重置原配站姿，避免拼出新皮肤不存在的站姿掩码
+  standId = DEFAULT_PET_STAND
+  setSetting(SETTING_PET_STAND, standId)
+  // 水獭强制 bust，换回小驿要把全身档位还原，所以这里整体重算一次
+  const prev = layout
+  layout = readLayout()
+  applyLayoutGeometry(prev)
   buildMask()
   notifySnapState()
   sendToPet('pet:skin', { skinId })
-  console.log(`[skin] switched → ${skinId}`)
+  sendToPet('pet:stand', { standId })
+  sendToPet('pet:layout', layout)
+  console.log(`[skin] switched → ${skinId}（${layout.frame} × ${layout.scale}）`)
+}
+
+/** 切换站姿：改设置 → 按新动作轮廓重建命中掩码 → 通知渲染层换图。即时生效，窗口几何不变。 */
+export function setPetStand(next: PetStandId): void {
+  standId = normalizeStand(next)
+  setSetting(SETTING_PET_STAND, standId)
+  buildMask()
+  sendToPet('pet:stand', { standId })
+  console.log(`[stand] switched → ${skinId}/${standId}`)
 }
 
 export function listSkins(): PetSkinId[] {
@@ -40,38 +80,47 @@ export function listSkins(): PetSkinId[] {
 }
 
 
-/** 完整立绘窗口宽高（恒定；贴边/气泡都不再改窗口尺寸） */
-const FULL_WIDTH = 320
-/**
- * 立绘框 264×300（胸像，2026-11-27）。
- * 之前是 264×264 的正方形，全身立绘塞进去只剩一根手指宽；
- * 取胸像后按宽度铺满，脸终于看得清。
- * 窗口比立绘框高出 40px 余量：气泡、同步小云朵都画在窗口内，头顶要留空间不被裁。
- */
-const FULL_HEIGHT = 340
 /** 松手时距屏幕边缘多少像素内触发贴边 */
 const SNAP_TRIGGER = 20
-/** 立绘在窗口内的基准 left（展开态），必须与渲染层 PET_BOX.left / .petWrap 一致 */
-const PET_LEFT = 28
 /**
- * 贴边收起 = 窗口保持 320 全宽，只把立绘 CSS 平移出屏外一半（露出 145px）。
- * 左侧：左移到 -119，可见窗口 0..145；右侧：右移到 175，可见 175..320。
- * 绝不再改窗口宽高 —— 可见透明窗逐帧 setBounds 才是左侧白/黑闪的根因。
+ * 贴边还要看"鼠标离屏幕边缘多远"。
+ * 为什么加这一条：窗口越宽越容易被钳到 wa.width - b.width，右缘天然贴齐屏右缘，
+ * 只判窗口边缘的话，3.0 档（776 宽）几乎每次拖动松手都会被吸到边上，用户想"放在右侧但不贴边"
+ * 根本做不到。加上光标距离后，得把鼠标也甩到屏幕边缘才算数。
  */
-const COLLAPSED_LEFT: Record<'left' | 'right', number> = { left: PET_LEFT - 147, right: PET_LEFT + 147 }
-/** 收起窄态立绘相对展开态的横向偏移（用于掩码坐标补偿） */
-const COLLAPSED_SHIFT: Record<'left' | 'right', number> = {
-  left: COLLAPSED_LEFT.left - PET_LEFT,
-  right: COLLAPSED_LEFT.right - PET_LEFT
+const SNAP_CURSOR_PX = 56
+/**
+ * 当前立绘档位（形态 × 大小）。窗口宽高、立绘框、贴边位移、歪头角度全部由它派生，
+ * 这个文件里不再出现 320 / 340 / 264 / 300 / 147 / 24 这类写死的数字。
+ * 改造前 bust 1.0 是 320×340 + 264×300 + left 28 + ±147 + 24°；现在贴边位移/露出比例
+ * 由 petLayout 派生，露出宽度已调大到脸和躯干完整可见。
+ */
+let layout: PetLayout = resolvePetLayout({ frame: DEFAULT_PET_FRAME, scale: 1 })
+/**
+ * 当前姿态（站立 / 坐凳子）。不落盘：重启回站姿，避免下次开机看见她先坐着。
+ * 由渲染层的自主行为发起，主进程负责重算几何、换掩码、重排窗口。
+ */
+let pose: PetPose = 'stand'
+/**
+ * 水獭娘只有胸像素材（一张 idle 图走四个表情），全身档位对它没有意义。
+ * 直接按 bust 解析，免得切到 full 时把 264×300 的图硬塞进 240×360 的框、掩码跟着错位。
+ */
+function effectiveFrame(rawFrame: unknown): PetFrame {
+  if (skinId === 'otter') return 'bust'
+  return normalizeFrame(rawFrame)
 }
-/**
- * 收起窄态歪头角度（与 style.css 的 ±24deg 一致）。
- * 取胸像后立绘框是 264×300、旋转轴在 (50%, 97%) 即 y≈291，
- * 脸中心约在 y≈108，横移 ≈ sin(24°)·183 ≈ 74px，
- * 与最初 264 高版本（≈71px）几乎一致，探头露脸的观感保持原样。
- */
-const COLLAPSED_ROT: Record<'left' | 'right', number> = { left: 24, right: -24 }
 
+/** 从设置里读档位并解析成几何（纯计算，不动窗口） */
+function readLayout(): PetLayout {
+  const frame = effectiveFrame(getSetting(SETTING_PET_FRAME))
+  const scale = normalizeScale(getSetting(SETTING_PET_SCALE), frame)
+  return resolvePetLayout({ frame, scale, pose })
+}
+
+/** 当前档位的几何快照，渲染层和 IPC 都从这里取 */
+export function getPetLayout(): PetLayout {
+  return layout
+}
 /** 完整态下贴边窗口 X：左侧 X=wa.x，右侧 X=屏宽-全宽 */
 function edgeWindowX(side: PetSide, wa: Electron.Rectangle, width: number): number {
   return side === 'left' ? wa.x : wa.x + wa.width - width
@@ -94,9 +143,14 @@ function clearCollapseTimer(): void {
 }
 
 export function createPetWindow(): BrowserWindow {
+  // 建窗之前先把形象和档位定下来：窗口初始尺寸必须一次给对，
+  // 免得先按 320×340 出现再 setBounds 长大，透明窗多跳一帧就多一次闪。
+  skinId = normalizeSkin(getSetting(SETTING_PET_SKIN), 'xiaoyi')
+  standId = normalizeStand(getSetting(SETTING_PET_STAND))
+  layout = readLayout()
   petWindow = new BrowserWindow({
-    width: FULL_WIDTH,
-    height: FULL_HEIGHT,
+    width: layout.windowWidth,
+    height: layout.windowHeight,
     show: false,
     frame: false,
     transparent: true,
@@ -117,10 +171,10 @@ export function createPetWindow(): BrowserWindow {
   })
 
   petWindow.on('ready-to-show', () => {
-    skinId = normalizeSkin(getSetting(SETTING_PET_SKIN), 'xiaoyi')
     buildMask()
     applyPreferredSide(false, true)
     petWindow?.showInactive()
+    sendToPet('pet:layout', layout)
   })
 
   // 关窗只隐藏，托盘继续常驻（验收 V1 第 3 条）
@@ -155,11 +209,6 @@ export function showPetWindow(): void {
   petWindow.focus()
 }
 
-/** 窗口宽度恒定：贴边收起/气泡说话都不再改窗口尺寸 */
-function currentWidth(): number {
-  return FULL_WIDTH
-}
-
 /** 按当前设置把灵宠贴到对应边缘（非拖动/非收起状态下调用）；force 忽略贴边状态强制落位 */
 export function applyPreferredSide(animate = true, force = false): void {
   if (!petWindow || petWindow.isDestroyed()) return
@@ -171,25 +220,26 @@ export function applyPreferredSide(animate = true, force = false): void {
   clearCollapseTimer()
   snapSide = side
   restorePos = null
-  const width = currentWidth()
-  const x = Math.round(edgeWindowX(side, wa, width))
+  const x = Math.round(edgeWindowX(side, wa, layout.windowWidth))
   // 纵向落在屏幕中下方（约 2/3 处），避免压到上方怪物血条
-  const y = Math.round(wa.y + wa.height * 0.62 - b.height / 2)
-  const clampedY = Math.min(Math.max(y, wa.y), wa.y + wa.height - b.height)
+  const y = Math.round(wa.y + wa.height * 0.62 - layout.windowHeight / 2)
+  const clampedY = Math.min(Math.max(y, wa.y), wa.y + wa.height - layout.windowHeight)
   // 位置一次性原子提交：可见透明窗绝不逐帧挪位，避免 DWM 漏底
-  setBoundsAt(x, clampedY, width)
+  setBoundsAt(x, clampedY)
   notifySnapState()
-  console.log(`[snap] applySide=${side} → x=${x} y=${clampedY} w=${width}（屏内）`)
+  console.log(
+    `[snap] applySide=${side} → x=${x} y=${clampedY} ${layout.windowWidth}x${layout.windowHeight}（${layout.frame}×${layout.scale}）`
+  )
 }
 
-function setBoundsAt(x: number, y: number, width: number): void {
+function setBoundsAt(x: number, y: number): void {
   if (!petWindow) return
   const ix = Math.round(x) + 0
   const iy = Math.round(y) + 0
   try {
-    petWindow.setBounds({ x: ix, y: iy, width, height: FULL_HEIGHT }, false)
+    petWindow.setBounds({ x: ix, y: iy, width: layout.windowWidth, height: layout.windowHeight }, false)
   } catch (err) {
-    console.log(`[snap] setBounds 失败 x=${ix} y=${iy} w=${width}: ${String(err)}`)
+    console.log(`[snap] setBounds 失败 x=${ix} y=${iy}: ${String(err)}`)
   }
 }
 
@@ -202,6 +252,81 @@ export function setPreferredSide(side: PetSide): void {
   expanded = false
   restorePos = null
   applyPreferredSide(true)
+}
+
+/**
+ * 档位变更后重排窗口：**底边锚定**。
+ * 立绘变高时从头顶往上延伸，脚在屏幕上不跳；变矮时整体下移。
+ * 贴边态顺手把 X 重贴回边缘；自由态只在越界时钳回来。
+ * 整个重排是一次 setBounds 原子提交，绝不分两拍（先宽后高/先位后尺）——那是白闪的来源。
+ */
+function applyLayoutGeometry(prev: PetLayout | null): void {
+  if (!petWindow || petWindow.isDestroyed()) return
+  const b = petWindow.getBounds()
+  const wa = screen.getDisplayMatching(b).workArea
+  const prevH = prev ? prev.windowHeight : layout.windowHeight
+  let y = b.y + (prevH - layout.windowHeight)
+  let x = b.x
+  if (snapSide) {
+    x = Math.round(edgeWindowX(snapSide, wa, layout.windowWidth))
+  } else {
+    x = Math.min(Math.max(x, wa.x), wa.x + wa.width - layout.windowWidth)
+  }
+  y = Math.min(Math.max(y, wa.y), wa.y + wa.height - layout.windowHeight)
+  setBoundsAt(x, y)
+  notifySnapState()
+  console.log(
+    `[layout] 重排 → x=${x} y=${y} ${layout.windowWidth}x${layout.windowHeight}（${layout.frame}×${layout.scale}）`
+  )
+}
+
+/** 设置页切换形态：半身 / 全身。改设置 → 重算几何 → 重建掩码 → 通知渲染层换图和换框 */
+export function setPetFrame(frame: unknown): PetLayout {
+  const next = normalizeFrame(frame)
+  setSetting(SETTING_PET_FRAME, next)
+  // 切回半身时没有坐姿素材可用，姿态必须先回站姿，否则窗口会按坐姿尺寸算却显示胸像
+  if (next !== 'full' && pose === 'sit') pose = 'stand'
+  const prev = layout
+  layout = readLayout()
+  buildMask()
+  applyLayoutGeometry(prev)
+  sendToPet('pet:layout', layout)
+  return layout
+}
+
+/** 设置页切换大小：1 / 1.25 / 1.5（按当前形态收敛到合法档） */
+export function setPetScale(scale: unknown): PetLayout {
+  const frame = effectiveFrame(getSetting(SETTING_PET_FRAME))
+  const next = normalizeScale(scale, frame)
+  setSetting(SETTING_PET_SCALE, String(next))
+  const prev = layout
+  layout = readLayout()
+  buildMask()
+  applyLayoutGeometry(prev)
+  sendToPet('pet:layout', layout)
+  return layout
+}
+
+/**
+ * 切换姿态：站姿 ⇄ 坐姿（坐凳子翘二郎腿）。
+ * 坐姿窗口比站姿矮、也窄一点，重排时底边锚定（applyLayoutGeometry 负责），
+ * 所以"坐下"这一下看起来是原地坐下去，脚底不会跳。
+ * 正在拖动/贴边收起时不切，等下一次调度再来。
+ */
+export function setPetPose(next: unknown): PetLayout {
+  const want: PetPose = next === 'sit' ? 'sit' : 'stand'
+  const frame = effectiveFrame(getSetting(SETTING_PET_FRAME))
+  if (frame !== 'full' && want === 'sit') return layout
+  if (want === pose) return layout
+  if (dragging) return layout
+  const prev = layout
+  pose = want
+  layout = readLayout()
+  buildMask()
+  applyLayoutGeometry(prev)
+  sendToPet('pet:layout', layout)
+  console.log(`[layout] pose=${pose} → ${layout.windowWidth}x${layout.windowHeight}`)
+  return layout
 }
 
 export function getPetWindow(): BrowserWindow | null {
@@ -263,10 +388,13 @@ export function beginDrag(): void {
   // 拖动前先脱离贴边/窄态，恢复全宽并记下原位；拖动期间冻结贴边与缩回，
   // 避免 hover 扩宽、snapTo 缩回、dragEnd 三者在一次按下里互相打断形成循环。
   if (snapSide || !expanded) {
-    restorePos = { x: Math.min(Math.max(b0.x, wa0.x), wa0.x + wa0.width - FULL_WIDTH), y: b0.y }
+    restorePos = {
+      x: Math.min(Math.max(b0.x, wa0.x), wa0.x + wa0.width - layout.windowWidth),
+      y: b0.y
+    }
     snapSide = null
     expanded = false
-    setBoundsAt(b0.x, b0.y, FULL_WIDTH)
+    setBoundsAt(b0.x, b0.y)
     notifySnapState()
   }
   dragging = true
@@ -285,7 +413,11 @@ export function dragMove(): void {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return
   // 拖动也钳在屏内，窗口 X 永不越出屏幕左缘（>= wa.x）
   x = Math.min(Math.max(x, wa.x), wa.x + wa.width - b.width)
-  y = Math.min(Math.max(y, wa.y), wa.y + wa.height - b.height)
+  // 纵向破例：3.0 档窗高 1120、工作区只剩 1400，整窗塞进去就只剩 280px 余量，
+  // 而下沿贴着屏幕底时"再往下"完全没反应，用户会以为窗口卡死。
+  // 允许最多下穿 25% 窗高（脚踩出屏幕一点），换来自行决定立绘高低的空间。
+  const bottomSlack = Math.round(b.height * 0.25)
+  y = Math.min(Math.max(y, wa.y), wa.y + wa.height - b.height + bottomSlack)
   try {
     petWindow.setPosition(x, y, false)
   } catch (err) {
@@ -302,20 +434,25 @@ export function endDrag(): void {
 
   const nearLeft = b.x <= wa.x + SNAP_TRIGGER
   const nearRight = b.x + b.width >= wa.x + wa.width - SNAP_TRIGGER
+  // 光标也得真的甩到屏幕边缘附近，否则窗口宽的时候右缘天然贴屏，会误吸
+  const cursor = screen.getCursorScreenPoint()
+  const cursorNearLeft = cursor.x - wa.x <= SNAP_CURSOR_PX
+  const cursorNearRight = wa.x + wa.width - cursor.x <= SNAP_CURSOR_PX
   console.log(
-    `[snap] drag-end win=${b.x},${b.y},${b.width}x${b.height} wa=${wa.x},${wa.y},${wa.width}x${wa.height} nearLeft=${nearLeft} nearRight=${nearRight}`
+    `[snap] drag-end win=${b.x},${b.y},${b.width}x${b.height} wa=${wa.x},${wa.y},${wa.width}x${wa.height} nearLeft=${nearLeft} nearRight=${nearRight} cursor=${cursor.x}(` +
+      `dl=${cursor.x - wa.x} dr=${wa.x + wa.width - cursor.x})`
   )
 
-  if (nearLeft) {
+  if (nearLeft && cursorNearLeft) {
     snapTo('left', wa)
-  } else if (nearRight) {
+  } else if (nearRight && cursorNearRight) {
     snapTo('right', wa)
   } else {
     // 自由态：保持全宽，清除贴边/缩回标志
     snapSide = null
     expanded = false
     restorePos = null
-    setBoundsAt(b.x, b.y, FULL_WIDTH)
+    setBoundsAt(b.x, b.y)
     notifySnapState()
   }
 }
@@ -325,20 +462,22 @@ function snapTo(side: 'left' | 'right', wa: Electron.Rectangle): void {
   clearCollapseTimer()
   const b = petWindow.getBounds()
   // 回来时要落在完全可见的位置，不能停在半掩状态，否则会来回打转
-  const safeX = Math.min(Math.max(b.x, wa.x), wa.x + wa.width - FULL_WIDTH)
+  const safeX = Math.min(Math.max(b.x, wa.x), wa.x + wa.width - layout.windowWidth)
   restorePos = { x: safeX, y: b.y }
   snapSide = side
   expanded = false
 
-  // 贴边收起：窗口**保持 320 全宽**钉在屏幕边缘，立绘平移交给渲染层 CSS，
-  // 绝不改窗口宽度/坐标 —— 可见的透明窗逐帧 setBounds 是左侧白/黑闪的根因
-  const edgeX = Math.round(edgeWindowX(side, wa, FULL_WIDTH))
-  const clampedY = Math.min(Math.max(b.y, wa.y), wa.y + wa.height - FULL_HEIGHT)
+  // 贴边收起：窗口保持当前档位的全宽钉在屏幕边缘，立绘平移交给渲染层 CSS，
+  // 绝不逐帧改窗口尺寸/坐标 —— 可见的透明窗逐帧 setBounds 是左侧白/黑闪的根因
+  const edgeX = Math.round(edgeWindowX(side, wa, layout.windowWidth))
+  const clampedY = Math.min(Math.max(b.y, wa.y), wa.y + wa.height - layout.windowHeight)
 
   lastSnapAt = Date.now()
   notifySnapState()
-  setBoundsAt(edgeX, clampedY, FULL_WIDTH)
-  console.log(`[snap] snap ${side} → x=${edgeX} w=${FULL_WIDTH}（窗宽恒定，位移靠 CSS）`)
+  setBoundsAt(edgeX, clampedY)
+  console.log(
+    `[snap] snap ${side} → x=${edgeX} ${layout.windowWidth}x${layout.windowHeight}（窗宽恒定，位移靠 CSS）`
+  )
 }
 
 /** 光标碰到露出的那一小条，就滑回原位 */
@@ -354,9 +493,9 @@ export function restoreFromSnap(): void {
   expanded = false
   restorePos = null
   notifySnapState()
-  setBoundsAt(pos.x, pos.y, FULL_WIDTH)
+  setBoundsAt(pos.x, pos.y)
   console.log(
-    `[snap] restored → x=${pos.x} w=${FULL_WIDTH} (距上次缩进 ${Date.now() - lastSnapAt}ms, 光标 ${screen.getCursorScreenPoint().x},${screen.getCursorScreenPoint().y})`
+    `[snap] restored → x=${pos.x} ${layout.windowWidth}x${layout.windowHeight} (距上次缩进 ${Date.now() - lastSnapAt}ms, 光标 ${screen.getCursorScreenPoint().x},${screen.getCursorScreenPoint().y})`
   )
 }
 
@@ -383,10 +522,16 @@ function scheduleCollapse(): void {
     const b = petWindow.getBounds()
     const lx = cursor.x - b.x
     const ly = cursor.y - b.y
-    // 缩之前确认光标确实不在立绘实体或气泡上（按掩码判定，透明空隙不算），避免抖动缩回
-    const overPet = hitPetLocal(lx, ly)
+    // 缩之前确认光标确实不在她附近，避免抖动缩回。
+    // 三层判定，从宽到严：
+    // 1) 窗口矩形内（含 8px 容差）—— 窗口本身就是她的活动范围，3.0 档立绘框两侧各 151px
+    //    是素材自带的透明留白，只认掩码的话鼠标稍微偏一点就判"人走了"，反复缩回去；
+    // 2) 展开姿态掩码；3) 收起姿态掩码（收起时她被平移出屏，鼠标那个点展开后会落到留白里）。
+    const inWindowBox =
+      lx >= -8 && ly >= -8 && lx <= layout.windowWidth + 8 && ly <= layout.windowHeight + 8
+    const overPet = hitPetLocal(lx, ly) || hitCollapsedPetLocal(lx, ly) || inWindowBox
     const overBubble = hitBubbleLocal(lx, ly)
-    console.log(`[diag] collapse-tick cur=${cursor.x},${cursor.y} lx=${lx} ly=${ly} overPet=${overPet} overBubble=${overBubble}`)
+    console.log(`[diag] collapse-tick cur=${cursor.x},${cursor.y} lx=${lx} ly=${ly} inBox=${inWindowBox} overPet=${overPet} overBubble=${overBubble}`)
     if (overPet || overBubble) return
     collapsedCollapse()
   }, 180)
@@ -404,7 +549,7 @@ function notifySnapState(): void {
   petWindow.webContents.send('pet:snapped', {
     snapped: Boolean(snapSide),
     side: snapSide,
-    visible: FULL_WIDTH,
+    visible: layout.windowWidth,
     expanded
   })
 }
@@ -454,14 +599,19 @@ export function isSnapped(): boolean {
  * 点不动、双击也唤不出面板。所以命中判定必须由主进程自己按全局光标位置算。
  */
 const HIT_POLL_MS = 50
-/** 立绘在窗口里的位置与尺寸，必须和渲染层的 PET_BOX / .petWrap 一致 */
-const PET_BOX = { left: 28, top: 4, width: 264, height: 300 }
 
 let hitTimer: ReturnType<typeof setInterval> | null = null
 let dragging = false
 let ignoring: boolean | null = null
 /** alpha 掩码：1 = 这个像素是她的身体，能吃鼠标 */
 let maskPixels: Uint8Array | null = null
+/**
+ * 掩码里实体像素的包围盒（立绘框本地坐标）。拖动起手判定用它，
+ * 不然 3.0 档立绘两侧各 151px 是素材自带的透明留白，按上去毫无反应，
+ * 用户会以为"拖不动"。外扩 GRAB_MARGIN 后，按在她身边一圈也能拎起来。
+ */
+let maskBox: { x0: number; y0: number; x1: number; y1: number } | null = null
+const GRAB_MARGIN = 24
 
 /** 气泡（渲染层上报的窗口内坐标）：气泡要能点，所以也算命中区 */
 let bubbleRect: { x: number; y: number; w: number; h: number } | null = null
@@ -484,64 +634,111 @@ function hitBubbleLocal(x: number, y: number): boolean {
 
 function buildMask(): void {
   try {
-    const file = path.join(
-      app.getAppPath(),
-      'resources',
-      skinId === 'otter' ? 'pet-mask-otter.png' : 'pet-mask.png'
-    )
+    // 掩码图跟着档位、姿态与站姿走：坐姿有独立素材（比例不同，绝不能借用站姿掩码）；
+    // 复刻动作站姿的抬腿/叉腰轮廓与原配不同，全身档套用对应站姿掩码，半身档仍走表情胸像掩码。
+    const name =
+      pose === 'sit'
+        ? skinId === 'heisi'
+          ? 'pet-mask-sit-heisi.png'
+          : 'pet-mask-sit.png'
+        : layout.frame === 'full' && standId !== 'default' && skinId !== 'otter'
+          ? `pet-mask-${skinId}-${standId}.png`
+          : skinId === 'heisi'
+            ? layout.frame === 'full'
+              ? 'pet-mask-heisi.png'
+              : 'pet-mask-heisi-bust.png'
+            : layout.frame === 'full' && skinId !== 'otter'
+              ? 'pet-mask-full.png'
+              : skinId === 'otter'
+                ? 'pet-mask-otter.png'
+                : 'pet-mask.png'
+    const file = path.join(app.getAppPath(), 'resources', name)
     const img = nativeImage.createFromPath(file)
     if (img.isEmpty()) {
       console.log(`[hit] 掩码图读不到: ${file}`)
       return
     }
+    const { petWidth, petHeight } = layout
     const resized = img.resize({
-      width: PET_BOX.width,
-      height: PET_BOX.height,
+      width: petWidth,
+      height: petHeight,
       quality: 'best'
     })
     // Electron 的类型声明里 getBitmap 偶尔被标成 void，这里显式按 Buffer 取出
     const bgra = (resized as unknown as { getBitmap(): Buffer }).getBitmap() // 原始 BGRA，每像素 4 字节
-    const { width, height } = PET_BOX
+    const width = petWidth
+    const height = petHeight
     const out = new Uint8Array(width * height)
     let solid = 0
+    let x0 = width
+    let x1 = -1
+    let y0 = height
+    let y1 = -1
     for (let i = 0; i < width * height; i++) {
       const a = bgra[i * 4 + 3] ?? 0
       out[i] = a > 24 ? 1 : 0
-      if (out[i]) solid++
+      if (out[i]) {
+        solid++
+        const px = i % width
+        const py = (i - px) / width
+        if (px < x0) x0 = px
+        if (px > x1) x1 = px
+        if (py < y0) y0 = py
+        if (py > y1) y1 = py
+      }
     }
     maskPixels = out
-    console.log(`[hit] 掩码就绪 ${width}x${height}，实体像素 ${solid}`)
+    maskBox = solid > 0 ? { x0, y0, x1, y1 } : null
+    console.log(
+      `[hit] 掩码就绪 ${name} ${width}x${height}，实体像素 ${solid}，bbox=${maskBox ? `${x0},${y0}-${x1},${y1}` : '无'}`
+    )
   } catch (err) {
     console.log(`[hit] 掩码构建失败: ${String(err)}`)
   }
 }
 
-function hitPetLocal(x: number, y: number, shiftX = 0, rotateDeg = 0): boolean {
+function hitPetLocal(x: number, y: number, shiftX = 0, rotateDeg = 0, flipX = false): boolean {
   if (!maskPixels) return false
+  const { petLeft, petTop, petWidth, petHeight } = layout
   // shiftX：贴边收起时立绘被 CSS 平移，掩码坐标跟着平移
-  let mx = x - PET_BOX.left - shiftX
-  let my = y - PET_BOX.top
-  // 收起态立绘绕 (50%, 97%) 歪头 ±24°，命中点要反算回未旋转坐标，否则点空气也会命中
+  let mx = x - petLeft - shiftX
+  let my = y - petTop
+  // 收起态立绘绕 (50%, 97%) 倾斜 ±rot°，命中点要反算回未旋转坐标，否则点空气也会命中
   if (rotateDeg) {
-    const cx = PET_BOX.width / 2
-    const cy = PET_BOX.height * 0.97
+    const cx = petWidth / 2
+    const cy = petHeight * 0.97
     const rad = (-rotateDeg * Math.PI) / 180
     const dx = mx - cx
     const dy = my - cy
     mx = cx + dx * Math.cos(rad) - dy * Math.sin(rad)
     my = cy + dx * Math.sin(rad) + dy * Math.cos(rad)
   }
+  // 贴左收起整层水平镜像：命中点按立绘宽反查回未翻转的素材坐标
+  if (flipX) mx = petWidth - mx
   mx = Math.round(mx)
   my = Math.round(my)
-  if (mx < 0 || my < 0 || mx >= PET_BOX.width || my >= PET_BOX.height) return false
-  return maskPixels[my * PET_BOX.width + mx] === 1
+  // 先看像素，再看包围盒外扩一圈：3.0 档立绘两侧各 151px 是透明留白，
+  // 只认像素的话必须精确点在她身上才能拖动，手感像"拖不动"
+  if (mx < -GRAB_MARGIN || my < -GRAB_MARGIN || mx >= petWidth + GRAB_MARGIN || my >= petHeight + GRAB_MARGIN) {
+    return false
+  }
+  if (mx >= 0 && my >= 0 && mx < petWidth && my < petHeight && maskPixels[my * petWidth + mx] === 1) {
+    return true
+  }
+  if (!maskBox) return false
+  return (
+    mx >= maskBox.x0 - GRAB_MARGIN &&
+    mx <= maskBox.x1 + GRAB_MARGIN &&
+    my >= maskBox.y0 - GRAB_MARGIN &&
+    my <= maskBox.y1 + GRAB_MARGIN
+  )
 }
 
-/** 收起态：按掩码判定她露出来的半个身子；气泡说话（peek）时平移已归零 */
+/** 收起态：按掩码判定她露出来的身子；气泡说话（peek）时平移已归零、不镜像 */
 function hitCollapsedPetLocal(x: number, y: number): boolean {
   if (!snapSide) return false
   if (bubblePeek) return hitPetLocal(x, y, 0, 0)
-  return hitPetLocal(x, y, COLLAPSED_SHIFT[snapSide], COLLAPSED_ROT[snapSide])
+  return hitPetLocal(x, y, layout.shift[snapSide], layout.rotate[snapSide], snapSide === 'left')
 }
 
 function applyIgnore(ignore: boolean): void {

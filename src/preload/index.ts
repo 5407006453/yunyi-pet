@@ -9,6 +9,7 @@ import type {
 } from '../shared/onboarding'
 import type { UpdateStatus } from '../shared/updates'
 import type { ReleaseNotesPayload } from '../shared/releaseNotes'
+import type { PetLayout } from '../shared/petLayout'
 
 /** 诊断 API：仅开发环境（未打包）挂出来；生产构建既不注册也不暴露 */
 const diagApi =
@@ -244,6 +245,28 @@ const petApi = {
     ipcRenderer.invoke('pet:skin-list'),
   onPetSkin: (cb: (skinId: string) => void): void => {
     ipcRenderer.on('pet:skin', (_e, payload: { skinId?: string }) => cb(String(payload?.skinId ?? '')))
+  },
+
+  /** 站姿变体：同一皮肤下的不同全身动作 */
+  getPetStand: (): Promise<string> => ipcRenderer.invoke('pet:stand-get'),
+  setPetStand: (standId: string): Promise<{ standId: string; ok: boolean; reason: string }> =>
+    ipcRenderer.invoke('pet:stand-set', standId),
+  onPetStand: (cb: (standId: string) => void): void => {
+    ipcRenderer.on('pet:stand', (_e, payload: { standId?: string }) => cb(String(payload?.standId ?? 'default')))
+  },
+
+  /* ---------------- 立绘形态与大小（半身 / 全身 · 多档） ---------------- */
+  getPetLayout: (): Promise<PetLayout> => ipcRenderer.invoke('pet:layout-get'),
+  setPetFrame: (
+    frame: 'bust' | 'full'
+  ): Promise<{ ok: boolean; layout: PetLayout }> => ipcRenderer.invoke('pet:frame-set', frame),
+  setPetScale: (scale: number): Promise<{ ok: boolean; layout: PetLayout }> =>
+    ipcRenderer.invoke('pet:scale-set', scale),
+  /** 姿态切换（站姿 ⇄ 坐凳子），窗口几何由主进程重排 */
+  setPetPose: (pose: 'stand' | 'sit'): Promise<{ ok: boolean; layout: PetLayout }> =>
+    ipcRenderer.invoke('pet:pose-set', pose),
+  onPetLayout: (cb: (layout: PetLayout) => void): void => {
+    ipcRenderer.on('pet:layout', (_e, payload: PetLayout) => cb(payload))
   },
 
   /* ---------------- P2 今日战报 ---------------- */

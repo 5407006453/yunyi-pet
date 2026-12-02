@@ -38,6 +38,7 @@ import { saveNameEvidence } from './nameEvidence'
 import {
   broadcastItemForMatch,
   buildMergedPhrase,
+  cooldownKeysForItem,
   isInCooldown,
   mergeBroadcastItems,
   sceneForMatch,
@@ -1355,7 +1356,9 @@ function flushBroadcastQueue(sourceId: string): void {
     const items = sortBroadcastItems(queue.items)
     const phrase = buildMergedPhrase(items)
     const now = Date.now()
-    for (const item of items) lastBroadcastAt.set(item.sceneId, now)
+    for (const item of items) {
+      for (const key of cooldownKeysForItem(item)) lastBroadcastAt.set(key, now)
+    }
     notifyPetBatch(items, phrase)
   }
   broadcastQueue.delete(sourceId)
@@ -1544,7 +1547,9 @@ async function tick(): Promise<void> {
           const item = broadcastItemForMatch(match, Date.now(), style)
           const cooldownMs = sceneForMatch(match)?.cooldownMs ?? MATCH_COOLDOWN_MS
           const now = Date.now()
-          if (!isInCooldown(lastBroadcastAt.get(item.sceneId), cooldownMs, now)) {
+          // 封妖按地点独立冷却：同一地点 30s 防重，不同地点可连播。
+          const keys = cooldownKeysForItem(item)
+          if (!keys.every((key) => isInCooldown(lastBroadcastAt.get(key), cooldownMs, now))) {
             queueBroadcast(status.sourceId, item)
           }
         }

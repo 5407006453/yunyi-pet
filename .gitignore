@@ -22,6 +22,8 @@ release/
 
 # 本地回归临时目录（CDP 脚本、隔离 userData、截图、日志）
 tmp/
+.tmp/
+.tmp-ui-profile/
 
 # docs 只保留文字与 JSON，验收截图/日志不入库
 docs/*.png

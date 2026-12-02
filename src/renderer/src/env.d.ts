@@ -12,6 +12,7 @@ import type { ItemAttrs, ItemCategory } from '../../shared/parse/itemAttributes'
 import type { StockCheck } from '../../shared/parse/inventoryGuard'
 import type { ServerType } from '../../shared/parse/serverType'
 import type { RoleOption, RoleOptionGroup } from '../../shared/parse/roles'
+import type { PetLayout } from '../../shared/petLayout'
 import type { LoginResult, WebAuthConfig, WebAuthStatus } from '../../shared/webAuth'
 import type { SyncRunResult, SyncStats, SyncStatus } from '../../shared/sync'
 import type {
@@ -311,7 +312,20 @@ export interface PetApi {
   getPetSkin(): Promise<string>
   setPetSkin(skinId: string): Promise<{ skinId: string; ok: boolean; reason: string }>
   listPetSkins(): Promise<{ skins: PetSkinMeta[]; current: string }>
-  onPetSkin(cb: (skinId: string) => void): void
+  onPetSkin(cb: (skinId: string) => void)
+
+  /** 站姿变体（同一皮肤下的不同全身动作） */
+  getPetStand(): Promise<string>
+  setPetStand(standId: string): Promise<{ standId: string; ok: boolean; reason: string }>
+  onPetStand(cb: (standId: string) => void): void
+
+  /** 立绘形态与大小（半身胸像 / 全身立绘 · 各带尺寸档，即时生效） */
+  getPetLayout(): Promise<PetLayout>
+  setPetFrame(frame: 'bust' | 'full'): Promise<{ ok: boolean; layout: PetLayout }>
+  setPetScale(scale: number): Promise<{ ok: boolean; layout: PetLayout }>
+  /** 姿态切换：站姿 ⇄ 坐凳子翘二郎腿（主进程重排窗口几何，不落盘） */
+  setPetPose(pose: 'stand' | 'sit'): Promise<{ ok: boolean; layout: PetLayout }>
+  onPetLayout(cb: (layout: PetLayout) => void): void
 
   /** 今日战报（P2） */
   dayReport(serverType?: ServerType): Promise<DayReport>

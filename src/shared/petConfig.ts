@@ -26,11 +26,24 @@ export const SETTING_PET_SIDE = 'pet_side'
 export const SETTING_PET_SKIN = 'pet_skin'
 
 /** 内置形象 id（渲染层按这个 id 查 pet-config 取素材） */
-export const PET_SKINS = ['xiaoyi', 'otter'] as const
+export const PET_SKINS = ['xiaoyi', 'otter', 'heisi'] as const
 export type PetSkinId = (typeof PET_SKINS)[number]
 
 export const DEFAULT_PET_SKIN: PetSkinId = 'xiaoyi'
 
 export function normalizeSkin(value: unknown, fallback: PetSkinId = DEFAULT_PET_SKIN): PetSkinId {
-  return value === 'xiaoyi' || value === 'otter' ? value : fallback
+  return value === 'xiaoyi' || value === 'otter' || value === 'heisi' ? value : fallback
+}
+
+/** 设置项键：当前站姿（同一皮肤下的不同动作变体，default 为原配站姿） */
+export const SETTING_PET_STAND = 'pet_stand'
+
+/** 站姿变体 id：default 原配；stand1..stand4 为复刻动作站姿 */
+export const PET_STANDS = ['default', 'stand1', 'stand2', 'stand3', 'stand4'] as const
+export type PetStandId = (typeof PET_STANDS)[number]
+
+export const DEFAULT_PET_STAND: PetStandId = 'default'
+
+export function normalizeStand(value: unknown, fallback: PetStandId = DEFAULT_PET_STAND): PetStandId {
+  return (PET_STANDS as readonly string[]).includes(String(value)) ? (value as PetStandId) : fallback
 }

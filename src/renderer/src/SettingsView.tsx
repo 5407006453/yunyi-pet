@@ -5,7 +5,33 @@ import type {
   PointerEvent as ReactPointerEvent
 } from 'react'
 import { AI_ALERT_VOICE_NAME, TITLE_VOICE_CLIPS, playAiAlert, playVoice } from './voice'
-import { petSkinList } from './pet-config'
+import { petSkinList, getPetConfig } from './pet-config'
+// 坐姿选项用立绘缩略图做卡片，比「开/关」两个按钮直观
+import petStandShot from './assets/pet/xiaoyi_full.webp'
+import petSitShot from './assets/pet/xiaoyi_sit@1x.webp'
+// 黑丝那套的对应帧：坐姿卡按皮肤换图，别让黑丝面板里挂白丝的图
+import heisiStandShot from './assets/pet/heisi_full.webp'
+import heisiSitShot from './assets/pet/heisi_sit@1x.webp'
+import {
+  DEFAULT_PET_FRAME,
+  DEFAULT_PET_SCALE,
+  PET_FRAME_LABELS,
+  PET_SCALE_OPTIONS,
+  SETTING_PET_FRAME,
+  SETTING_PET_SCALE,
+  resolvePetLayout
+} from '../../shared/petLayout'
+import {
+  DEFAULT_PET_ACTION_MODE,
+  DEFAULT_PET_SIT,
+  PET_ACTION_MODES,
+  SETTING_PET_ACTIONS,
+  SETTING_PET_SIT,
+  normalizeActionMode,
+  normalizePetSit,
+  type PetActionMode,
+  type PetSitMode
+} from '../../shared/petAction'
 import {
   USER_TITLE_MAX_LEN,
   USER_TITLE_PRESETS,
@@ -44,9 +70,7 @@ import {
 } from '../../shared/ocr'
 import {
   defaultFengyaoGroups,
-  fengyaoLocationsForServer,
-  mergeFengyaoGroups,
-  findFengyaoLocation
+  mergeFengyaoGroups
 } from '../../shared/ocrLocations'
 import { OCR_DROP_SUB, OCR_DROP_TITLE, OCR_SCOPE_NOTE } from '../../shared/ocrCopy'
 import { OCR_SCENES, OCR_VISIBLE_SCENES, type OcrScene } from '../../config/ocrScenes'
@@ -92,6 +116,14 @@ function sceneForGroupLine(line: string): OcrScene | null {
 
 /** 换装卡片数据（与主进程 PET_CONFIGS 一一对应，只用来展示） */
 const SKINS = petSkinList()
+/**
+ * 顶部换装卡片只放小驿和水獭娘；黑丝 ver 不在顶部单列，
+ * 它的站/坐入口收在下方统一面板的坐姿分组（POSE_GROUPS）里。
+ */
+const SKIN_ORDER = ['xiaoyi', 'otter']
+const SKIN_CARDS = SKIN_ORDER.map((id) => SKINS.find((s) => s.id === id)).filter(
+  (s): s is (typeof SKINS)[number] => Boolean(s)
+)
 
 const DAY_LABEL = ['日', '一', '二', '三', '四', '五', '六']
 const DEFAULT_PROCESSES = 'my.exe,梦幻西游.exe,xyq.exe,xyqfree.exe'
@@ -107,6 +139,40 @@ const SETTINGS_TABS = [
   { id: 'companion', label: '小驿设置' }
 ] as const
 type SettingsTab = (typeof SETTINGS_TABS)[number]['id']
+
+/**
+ * 坐姿选择分组：一个皮肤一行，行内两张大卡（一直站着 / 会坐下）。
+ * 点非当前皮肤的卡会先切皮肤再设坐姿；选中态 = 当前皮肤 + 当前坐姿。
+ * 以后加第三套皮肤，就在这里加一组（素材齐备时）。
+ */
+const POSE_GROUPS: {
+  skinId: string
+  cards: { sit: PetSitMode; name: string; sub: string; thumb: string }[]
+}[] = [
+  {
+    skinId: 'xiaoyi',
+    cards: [
+      { sit: 'off', name: '一直站着', sub: '不坐下，贴边也站着', thumb: petStandShot },
+      { sit: 'on', name: '会坐下', sub: '贴边坐着，空闲偶尔坐', thumb: petSitShot }
+    ]
+  },
+  {
+    skinId: 'heisi',
+    cards: [
+      { sit: 'off', name: '一直站着', sub: '不坐下，贴边也站着', thumb: heisiStandShot },
+      { sit: 'on', name: '会坐下', sub: '贴边坐着，空闲偶尔坐', thumb: heisiSitShot }
+    ]
+  }
+]
+
+/**
+ * 站姿动作分组：一个有全身站姿的皮肤一行，白丝(小驿)、黑丝ver 两组并列都展示，
+ * 不随当前皮肤隐藏另一组；点非当前皮肤的卡会先切皮肤再切站姿。
+ */
+const STAND_GROUPS = SKINS
+  .map((s) => ({ skinId: s.id, config: getPetConfig(s.id) }))
+  .filter((g) => g.config.stands.length > 1)
+
 type OcrSubTab = 'scene' | 'item'
 type OcrRegionHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
 type RegionDragMode = 'draw' | 'move' | OcrRegionHandle
@@ -122,6 +188,8 @@ const MIN_REGION_SIZE = 0.02
 const OCR_PRESET_OLD_KEY = 'ocr_preset_old_2026_11_29'
 const OCR_PRESET_NEW_KEY = 'ocr_preset_new_2026_11_29'
 const OCR_PRESET_ACTIVE_KEY = 'ocr_preset_active_2026_11_29'
+/** 记录关键词组已按哪个服校正过；一致时不再自动补地点，用户删除的地点才能留住。 */
+const OCR_GROUPS_SYNC_KEY = 'ocr_groups_location_sync'
 const OCR_PRESET_OLD_NAME = '旧版 · 主界面 + 聊天窗口（2026-11-29）'
 const OCR_PRESET_NEW_NAME = '新版 · 单一截图源（2026-11-29）'
 const OCR_PRESET_SETTING_KEYS = [
@@ -242,7 +310,19 @@ export default function SettingsView() {
   const [diagnosticOk, setDiagnosticOk] = useState(true)
   const [petSide, setPetSide] = useState<'left' | 'right'>('right')
   const [petSkin, setPetSkin] = useState<string>('xiaoyi')
+  /** 站姿变体（同一皮肤下的不同全身动作）；主进程是真值源 */
+  const [petStand, setPetStand] = useState<string>('default')
+  /** 形态（半身 / 全身）与大小档位：主进程是唯一真值，这里只做展示与下发；当前皮肤共用这一套 */
+  const [petFrame, setPetFrame] = useState<'bust' | 'full'>(DEFAULT_PET_FRAME)
+  const [petScale, setPetScale] = useState<number>(DEFAULT_PET_SCALE)
+  const [frameMsg, setFrameMsg] = useState('')
+  /** 自主动作：固定不动 / 按时间切换，外加坐凳子开关（渲染层读同一组键） */
+  const [petActionMode, setPetActionMode] = useState<PetActionMode>(DEFAULT_PET_ACTION_MODE)
+  const [petSit, setPetSit] = useState<PetSitMode>(DEFAULT_PET_SIT)
+  const [actionMsg, setActionMsg] = useState('')
   const [skinMsg, setSkinMsg] = useState('')
+  /** 统一主面板是否展开（折叠头点击切换） */
+  const [skinPanelOpen, setSkinPanelOpen] = useState(true)
   /** 小驿对用户的称呼：当前一个 + 自定义快捷列表 */
   const [userTitle, setUserTitle] = useState('')
   const [userTitles, setUserTitles] = useState<string[]>([...USER_TITLE_PRESETS])
@@ -438,11 +518,60 @@ export default function SettingsView() {
   }
 
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      const panel = panelRefs.current[activeTab]
-      if (panel) panel.scrollTop = scrollTops.current[activeTab]
-    })
-    return () => window.cancelAnimationFrame(frame)
+    const panel = panelRefs.current[activeTab]
+    if (!panel) return
+    // 换 tab 一律回到顶部：小驿那页的立绘卡和效果图在最上面，记着上次滚到哪儿反而一进来就看不见图。
+    // 有些东西（图片解码、焦点、框架自己的定位）会在几百毫秒后偷偷把面板滚到中间，
+    // 所以头几秒里只要用户自己没滚过，就把它按回顶部。
+    let userScrolled = false
+    const markUser = (): void => {
+      userScrolled = true
+    }
+    const pin = (): void => {
+      if (userScrolled) return
+      const el = panelRefs.current[activeTab]
+      if (!el) return
+      // 面板里某个控件被自动聚焦时，浏览器会把面板滚到它那儿；先把焦点摘掉再回顶。
+      const active = document.activeElement as HTMLElement | null
+      if (active && el.contains(active) && active !== el) active.blur()
+      if (el.scrollTop !== 0) el.scrollTop = 0
+      scrollTops.current[activeTab] = 0
+    }
+    const onScroll = (): void => {
+      if (!userScrolled) pin()
+    }
+    panel.addEventListener('wheel', markUser, { passive: true })
+    panel.addEventListener('pointerdown', markUser)
+    panel.addEventListener('touchstart', markUser, { passive: true })
+    panel.addEventListener('keydown', markUser)
+    panel.addEventListener('scroll', onScroll)
+    pin()
+    const frame = window.requestAnimationFrame(pin)
+    const t1 = window.setTimeout(pin, 260)
+    const t2 = window.setTimeout(pin, 700)
+    const t3 = window.setTimeout(pin, 1500)
+    const t4 = window.setTimeout(pin, 2600)
+    const t5 = window.setTimeout(() => {
+      pin()
+      panel.removeEventListener('wheel', markUser)
+      panel.removeEventListener('pointerdown', markUser)
+      panel.removeEventListener('touchstart', markUser)
+      panel.removeEventListener('keydown', markUser)
+      panel.removeEventListener('scroll', onScroll)
+    }, 4200)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      window.clearTimeout(t1)
+      window.clearTimeout(t2)
+      window.clearTimeout(t3)
+      window.clearTimeout(t4)
+      window.clearTimeout(t5)
+      panel.removeEventListener('wheel', markUser)
+      panel.removeEventListener('pointerdown', markUser)
+      panel.removeEventListener('touchstart', markUser)
+      panel.removeEventListener('keydown', markUser)
+      panel.removeEventListener('scroll', onScroll)
+    }
   }, [activeTab])
 
   /** 打字时不要每敲一个字都写库：停手 400ms 再存一次 */
@@ -534,7 +663,21 @@ export default function SettingsView() {
       const side = await window.petApi.getPetSide()
       setPetSide(side === 'left' ? 'left' : 'right')
       const skin = await window.petApi.getPetSkin()
-      if (skin) setPetSkin(skin)
+      const skinId: string = skin ?? 'xiaoyi'
+      if (skin) setPetSkin(skinId)
+      const stand = await window.petApi.getPetStand()
+      if (stand) setPetStand(stand)
+
+      // 形态 / 大小 / 动作 / 坐姿都是全局单套，主进程是唯一真值，切皮肤不重置
+      const lay = await window.petApi.getPetLayout()
+      if (lay) {
+        setPetFrame(lay.frame)
+        setPetScale(lay.scale)
+      }
+      const act = await window.petApi.getSetting(SETTING_PET_ACTIONS)
+      setPetActionMode(normalizeActionMode(act))
+      const sit = await window.petApi.getSetting(SETTING_PET_SIT)
+      setPetSit(normalizePetSit(sit))
       const gp = await window.petApi.getSetting('game_processes')
       if (gp) setProcs(gp)
 
@@ -581,13 +724,22 @@ export default function SettingsView() {
       const storedGroups = await window.petApi.getSetting('ocr_groups')
       const sourceGroups =
         storedGroups && storedGroups.trim() !== '' ? storedGroups : defaultFengyaoGroups(locationServer)
-      const initialGroups = mergeGroupsKeepingScenes(sourceGroups, locationServer)
+      // 只在首次进入 / 切服后校正一次地点表。已校正过就不再自动补，
+      // 否则用户手动删掉的地点会被当成“缺失”每次编辑都补回来。
+      const syncedServer = await window.petApi.getSetting(OCR_GROUPS_SYNC_KEY)
+      const needsLocationSync = storedGroups === null || storedGroups.trim() === '' || syncedServer !== locationServer
+      const initialGroups = needsLocationSync
+        ? mergeGroupsKeepingScenes(sourceGroups, locationServer)
+        : sourceGroups
       // 用户可能在设置加载完成前就点了场景；此时以用户刚写入的值为准，避免被旧值覆盖。
       if (!ocrUserTouchedRef.current) {
         setOcrGroups(initialGroups)
         if (storedGroups !== initialGroups) {
           void window.petApi.setSetting('ocr_groups', initialGroups)
         }
+      }
+      if (needsLocationSync) {
+        void window.petApi.setSetting(OCR_GROUPS_SYNC_KEY, locationServer)
       }
       const interval = await window.petApi.getSetting('ocr_interval_ms')
       if (interval && Number(interval) >= 500) setOcrInterval(Number(interval))
@@ -650,26 +802,7 @@ export default function SettingsView() {
   }, [server, ocrGroups])
 
   // 地点服与关键词组可能来自旧快照：自动剔除另一服专属地点并补回当前服地点。
-  useEffect(() => {
-    const allowed = new Set(fengyaoLocationsForServer(ocrLocationServer).map((item) => item.name))
-    const lines = ocrGroups
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-    const present = new Set(
-      lines
-        .map((line) => findFengyaoLocation(groupLineName(line))?.name)
-        .filter((name): name is string => Boolean(name))
-    )
-    const hasStale = [...present].some((name) => !allowed.has(name))
-    const hasMissing = [...allowed].some((name) => !present.has(name))
-    if (!hasStale && !hasMissing) return
-    const nextGroups = mergeGroupsKeepingScenes(ocrGroups, ocrLocationServer)
-    if (nextGroups === ocrGroups) return
-    setOcrGroups(nextGroups)
-    void window.petApi.setSetting('ocr_groups', nextGroups)
-    setOcrMsg(`已按${serverLabel(ocrLocationServer)}校正封妖地点表。`)
-  }, [ocrLocationServer, ocrGroups])
+  // 只在“切服 + 用户从未校过”时执行一次，不再监听 ocrGroups——否则用户删除地点会被反复补回。
 
   // 入账成功后设置页即时刷新流水（不必等 10 秒轮询）
   useEffect(() => {
@@ -889,6 +1022,7 @@ export default function SettingsView() {
     const nextGroups = mergeGroupsKeepingScenes(ocrGroups, next)
     setOcrGroups(nextGroups)
     void window.petApi.setSetting('ocr_groups', nextGroups)
+    void window.petApi.setSetting(OCR_GROUPS_SYNC_KEY, next)
     tip(next === 'free' ? '已切换到畅玩服地点表' : '已切换到时间服地点表')
   }
 
@@ -897,7 +1031,8 @@ export default function SettingsView() {
     const nextGroups = mergeGroupsKeepingScenes(ocrGroups, ocrLocationServer)
     setOcrGroups(nextGroups)
     void window.petApi.setSetting('ocr_groups', nextGroups)
-    tip(`已补全${serverLabel(ocrLocationServer)}封妖地点`)
+    void window.petApi.setSetting(OCR_GROUPS_SYNC_KEY, ocrLocationServer)
+    tip(`已补回${serverLabel(ocrLocationServer)}默认封妖地点`)
   }
 
   const switchOcrPreset = async (target: 'new' | 'old'): Promise<void> => {
@@ -921,6 +1056,8 @@ export default function SettingsView() {
         await applyOcrPresetSnapshot(snapshot)
       }
       await window.petApi.setSetting(OCR_PRESET_ACTIVE_KEY, target)
+      // 预设里可能带着另一服的地点表；清掉校正标记，让下次加载按当前服重新校正一次。
+      await window.petApi.setSetting(OCR_GROUPS_SYNC_KEY, '')
       setOcrPresetMsg(target === 'old' ? '已切到旧版识别配置，正在刷新…' : '已切到新版识别配置，正在刷新…')
       window.setTimeout(() => window.location.reload(), 600)
     } catch (err) {
@@ -1231,7 +1368,9 @@ export default function SettingsView() {
     tip(ok ? side === 'left' ? '已停靠左侧' : '已停靠右侧' : '切换失败，保持原位置')
   }
 
-  /** 换装：即时生效，灵宠窗口自己换图，不用重启 */
+  const nameOf = (id: string): string => SKINS.find((s) => s.id === id)?.name ?? id
+
+  /** 换装：即时生效，灵宠窗口自己换图，不用重启；形态/大小/动作是全局单套，不随皮肤重置 */
   const pickSkin = async (id: string): Promise<void> => {
     if (id === petSkin) return
     const r = await window.petApi.setPetSkin(id)
@@ -1240,8 +1379,124 @@ export default function SettingsView() {
       return
     }
     setPetSkin(r.skinId)
-    setSkinMsg(`已换成「${SKINS.find((s) => s.id === r.skinId)?.name ?? r.skinId}」，立刻生效`)
+    // 切皮肤后主进程会把站姿重置回原配，本地高亮态回读同步，避免选中项对不上
+    const st = await window.petApi.getPetStand()
+    if (st) setPetStand(st)
+    setSkinMsg(`已换成「${nameOf(r.skinId)}」，立刻生效`)
   }
+
+  /** 站姿卡：两组并列都可选；点非当前皮肤的卡先切皮肤（主进程会把站姿重置原配），再切到目标站姿 */
+  const pickStandFor = async (skinId: string, standId: string): Promise<void> => {
+    if (petSkin !== skinId) {
+      const r = await window.petApi.setPetSkin(skinId)
+      if (!r.ok) {
+        setSkinMsg(r.reason || '切换失败')
+        return
+      }
+      setPetSkin(r.skinId)
+    }
+    const r2 = await window.petApi.setPetStand(standId)
+    if (!r2.ok) {
+      setSkinMsg(r2.reason || '切换站姿失败')
+      return
+    }
+    setPetStand(r2.standId)
+    setSkinMsg(`已切换「${nameOf(skinId)}」站姿`)
+  }
+
+  /** 坐姿大卡：点哪组就先切到那只皮肤，再应用站/坐；当前皮肤 + 当前坐姿才高亮 */
+  const pickPoseCard = async (skinId: string, sit: PetSitMode): Promise<void> => {
+    if (petSkin !== skinId) {
+      const r = await window.petApi.setPetSkin(skinId)
+      if (!r.ok) {
+        setSkinMsg(r.reason || '切换失败')
+        return
+      }
+      setPetSkin(r.skinId)
+      const st = await window.petApi.getPetStand()
+      if (st) setPetStand(st)
+      setSkinMsg(`已换成「${nameOf(r.skinId)}」`)
+    }
+    if (sit !== petSit) await pickPetSit(sit)
+  }
+
+  /** 切换立绘形态（半身 / 全身）：窗口尺寸、贴边探头、命中掩码一起重排，即时生效 */
+  const pickFrame = async (frame: 'bust' | 'full'): Promise<void> => {
+    if (frame === petFrame) return
+    const r = await window.petApi.setPetFrame(frame)
+    if (!r?.ok) {
+      setFrameMsg('切换失败，保持原样')
+      return
+    }
+    setPetFrame(r.layout.frame)
+    setPetScale(r.layout.scale)
+    setFrameMsg(
+      `已切到${PET_FRAME_LABELS[r.layout.frame].name}立绘（${r.layout.petWidth}×${r.layout.petHeight}），立刻生效`
+    )
+  }
+
+  /** 切换立绘大小：按当前形态收敛到合法档（半身没有 1.5，会落到 1.25） */
+  const pickScale = async (scale: number): Promise<void> => {
+    if (scale === petScale) return
+    const r = await window.petApi.setPetScale(scale)
+    if (!r?.ok) {
+      setFrameMsg('切换失败，保持原样')
+      return
+    }
+    setPetFrame(r.layout.frame)
+    setPetScale(r.layout.scale)
+    setFrameMsg(`立绘大小 ${r.layout.scale}×（${r.layout.petWidth}×${r.layout.petHeight}）`)
+  }
+
+  /** 动作模式：固定不动 / 按时间切换。渲染层收到 settings:changed 后自己停或开 */
+  const pickActionMode = async (mode: PetActionMode): Promise<void> => {
+    if (mode === petActionMode) return
+    const ok = await window.petApi.setSetting(SETTING_PET_ACTIONS, mode)
+    if (!ok) {
+      setActionMsg('保存失败，保持原样')
+      return
+    }
+    setPetActionMode(mode)
+    setActionMsg(
+      mode === 'fixed'
+        ? '已改成固定不动：原地站着，只留呼吸和眨眼'
+        : '已改成按时间切换：隔一阵她会自己动一下'
+    )
+  }
+
+  /** 会不会坐下：全身档 + 有坐姿素材才生效。贴边落座两种动作模式都认；自主坐站循环只在「按时间切换」下跑 */
+  const pickPetSit = async (v: PetSitMode): Promise<void> => {
+    if (v === petSit) return
+    const ok = await window.petApi.setSetting(SETTING_PET_SIT, v)
+    if (!ok) {
+      setActionMsg('保存失败，保持原样')
+      return
+    }
+    setPetSit(v)
+    setActionMsg(
+      v === 'on'
+        ? '已改成会坐下：贴边缩进时坐着；按时间切换模式下空闲还会偶尔坐下'
+        : '已改成一直站着：她不会再坐下'
+    )
+  }
+
+  // 面板右上角那句现状：形态 × 大小 + 实际窗口尺寸
+  const layNow = resolvePetLayout({ frame: petFrame, scale: petScale })
+  const sizeSummary = `${petFrame === 'bust' ? '半身' : '全身'} ${petScale}× · 窗口 ${layNow.windowWidth}×${layNow.windowHeight}`
+  const actionSummary =
+    petActionMode === 'fixed'
+      ? petFrame === 'full' && petSit === 'on'
+        ? '固定 · 贴边坐着'
+        : '固定 · 站着不动'
+      : petFrame === 'bust'
+        ? '按时间切换 · 半身档不坐下'
+        : petSit === 'on'
+          ? '按时间切换 · 会坐下'
+          : '按时间切换 · 只站着'
+
+  const titleSummary = userTitle || '未设置'
+  const bubbleSummary = `气泡 ${bubbleFont}px · AI 少女音`
+  const voiceSummary = voiceOn ? `开启 · 音量 ${Math.round(voiceVol * 100)}%` : '已关闭'
 
   const setCurrentUserTitle = (next: string) => {
     const title = normalizeUserTitle(next)
@@ -2058,7 +2313,7 @@ export default function SettingsView() {
           <div className="swOcrSubBlockTitle">
             <span>地点与关键词</span>
             <button type="button" className="swOcrInlineBtn" onClick={applyFengyaoLocationTable}>
-              补全当前服地点
+              补回默认地点
             </button>
           </div>
           <div className="swOcrLocationBar">
@@ -2087,6 +2342,9 @@ export default function SettingsView() {
             {ocrLocationServer === 'free'
               ? '示例：郊外 → 长寿郊外，北俱 → 北俱芦洲，波月 → 波月洞'
               : '示例：郊外 → 长寿郊外，北俱 → 北俱芦洲，柳林 → 柳林坡'}
+          </div>
+          <div className="swHint" style={{ margin: '0 0 6px' }}>
+            标准地点行可以直接删，删掉后会一直保持删除，不再自动补回；想恢复点「补回默认地点」。切换时间服/畅玩服时仍会自动校正一次地点表。
           </div>
             </>
           ) : (
@@ -2801,34 +3059,259 @@ export default function SettingsView() {
             scrollTops.current.companion = event.currentTarget.scrollTop
           }}
         >
-      <section className="swSec">
-        <h2>灵宠形象</h2>
-        <div className="swHint">
-          第二套皮肤走的是同一套表情状态机（待机 / 解析中 / 确认 / 警告），换装立刻生效，命中区跟着换，不用重启。
-        </div>
-        <div className="swSkinGrid">
-          {SKINS.map((s) => (
+      <div className="swSkinHeroGrid">
+        {SKIN_CARDS.map((s) => {
+          const active = petSkin === s.id
+          return (
             <button
               key={s.id}
               type="button"
-              className="swSkinCard"
-              data-on={petSkin === s.id}
+              className="swSkinHero"
+              data-on={active}
               data-testid={`skin-${s.id}`}
-              aria-pressed={petSkin === s.id}
+              aria-pressed={active}
               onClick={() => void pickSkin(s.id)}
             >
-              <img className="swSkinThumb" src={s.thumb} alt={s.name} draggable={false} />
-              <span className="swSkinName">{s.name}</span>
-              <span className="swSkinTag">{s.tag}</span>
-              {petSkin === s.id ? <span className="swSkinOn">使用中</span> : null}
+              <span className="swSkinHeroFrame">
+                <img className="swSkinHeroShot" src={s.thumb} alt={s.name} draggable={false} />
+              </span>
+              <span className="swSkinHeroText">
+                <span className="swSkinHeroName">{s.name}</span>
+                <span className="swSkinHeroTag">{s.tag}</span>
+                <span className="swSkinHeroHint">{active ? '正在用' : '换成这套'}</span>
+              </span>
+              {active ? <span className="swSkinOn">使用中</span> : null}
             </button>
-          ))}
+          )
+        })}
+      </div>
+      {STAND_GROUPS.length > 0 ? (
+        <div data-testid="pet-stand-group">
+          <div className="swPoseGroupHead">
+            <span className="swPoseGroupName">站姿动作</span>
+            <span className="swHint" style={{ margin: 0 }}>各皮肤的全身动作变体，白丝 / 黑丝两组并列，点卡片即时切换</span>
+          </div>
+          <div className="swPoseGroups">
+            {STAND_GROUPS.map((g) => {
+              const live = petSkin === g.skinId
+              return (
+                <div className="swPoseGroup" key={g.skinId} data-live={live}>
+                  <div className="swPoseGroupHead">
+                    <span className="swPoseGroupName">{nameOf(g.skinId)}</span>
+                    <span className="swHint" style={{ margin: 0 }}>{live ? '当前使用中' : '点卡片切到这套'}</span>
+                  </div>
+                  <div className="swPoseCards" role="radiogroup" aria-label={`${nameOf(g.skinId)} 站姿`}>
+                    {g.config.stands.map((s) => {
+                      const selected = live && petStand === s.id
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          className="swPoseCard"
+                          data-on={selected}
+                          data-testid={`pet-stand-${g.skinId}-${s.id}`}
+                          aria-pressed={selected}
+                          onClick={() => void pickStandFor(g.skinId, s.id)}
+                        >
+                          <img className="swPoseShot" src={s.full} alt="" draggable={false} />
+                          <span className="swPoseName">{s.label}</span>
+                          {selected ? <span className="swSkinOn">选中</span> : null}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
-        {skinMsg ? <div className="swNote">{skinMsg}</div> : null}
-      </section>
+      ) : null}
+      {skinMsg ? <div className="swNote">{skinMsg}</div> : null}
+      <div className="swHint">
+        下面这一个面板管当前这只立绘：坐姿区按「小驿 / 黑丝ver」分两行，点到哪只的站/坐卡就切到哪只；
+        形态、大小、动作对当前皮肤立即生效。称呼、气泡音色、语音跟形象无关，一直摆在下面，不折叠。
+      </div>
 
-      <section className="swSec" data-testid="user-title-panel">
-        <h2>小驿怎么称呼你</h2>
+      <div className="swSkinPanel" data-testid="pet-skin-panel">
+        {/* 折叠头：整行可点，右侧箭头指示展开/收起 */}
+        <button
+          type="button"
+          className="swSkinPanelHead"
+          aria-expanded={skinPanelOpen}
+          aria-controls="pet-skin-panel-body"
+          onClick={() => setSkinPanelOpen((v) => !v)}
+        >
+          <span className="swSkinPanelName">{nameOf(petSkin)} · 它自己的设置</span>
+          <span className="swHint" style={{ margin: 0 }}>
+            {sizeSummary}
+          </span>
+          <span className="swSkinPanelArrow" data-open={skinPanelOpen} aria-hidden="true">
+            <svg viewBox="0 0 12 12" width="12" height="12">
+              <path
+                d="M2.2 4.4 6 8.2l3.8-3.8"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+            </svg>
+          </span>
+        </button>
+        <div className="swSkinPanelBody" id="pet-skin-panel-body" data-open={skinPanelOpen}>
+          <div className="swSkinPanelInner">
+            <div className="swSkinPanelPad">
+              {/* 坐姿：按皮肤分两行，每行站/坐两张大卡；点非当前皮肤的卡会顺带切皮肤 */}
+              <div className="swPoseGroups">
+                {POSE_GROUPS.map((g) => {
+                  const live = petSkin === g.skinId
+                  return (
+                    <div className="swPoseGroup" key={g.skinId} data-live={live}>
+                      <div className="swPoseGroupHead">
+                        <span className="swPoseGroupName">{nameOf(g.skinId)}</span>
+                        <span className="swHint" style={{ margin: 0 }}>
+                          {live ? '当前使用中' : '点卡片切到这套'}
+                        </span>
+                      </div>
+                      <div className="swPoseCards" role="radiogroup" aria-label={`${nameOf(g.skinId)} 坐姿`}>
+                        {g.cards.map((c) => {
+                          const selected = live && petSit === c.sit
+                          return (
+                            <button
+                              key={c.sit}
+                              type="button"
+                              className="swPoseCard"
+                              data-on={selected}
+                              data-testid={`pet-sit-${g.skinId}-${c.sit}`}
+                              aria-pressed={selected}
+                              onClick={() => void pickPoseCard(g.skinId, c.sit)}
+                            >
+                              <img className="swPoseShot" src={c.thumb} alt="" draggable={false} />
+                              <span className="swPoseName">{c.name}</span>
+                              <span className="swPoseSub">{c.sub}</span>
+                              {selected ? <span className="swSkinOn">选中</span> : null}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+              <div className="swPoseHead">
+                <span className="swLabel">坐姿</span>
+                <span className="swHint" style={{ margin: 0 }}>
+                  {petFrame === 'bust'
+                    ? '半身档没有坐姿素材，选全身才会坐'
+                    : petSit === 'off'
+                      ? '一直站着，不坐'
+                      : petActionMode === 'fixed'
+                        ? '贴边缩进时坐着；离开贴边保持站立，不做自主晃动'
+                        : '贴边时固定坐着；在屏幕中间时 3~6 分钟坐一次，一次一分钟左右'}
+                </span>
+              </div>
+
+              <div className="swSkinPanelTitle">立绘形态与大小</div>
+              <div className="swHint">
+                半身是大头贴（胸像，脸最清楚），全身是从头到脚的完整立绘。两种都能调大小，
+                切换后窗口尺寸、贴边探头会一起跟着变，不用重启。
+              </div>
+              <div className="swRow">
+                <span className="swLabel">形态</span>
+                <div className="swSeg" role="radiogroup" aria-label="立绘形态">
+                  {(['bust', 'full'] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      className="swSegBtn"
+                      data-on={petFrame === f}
+                      aria-pressed={petFrame === f}
+                      onClick={() => void pickFrame(f)}
+                    >
+                      {PET_FRAME_LABELS[f].name}
+                    </button>
+                  ))}
+                </div>
+                <span className="swHint" style={{ margin: 0 }}>
+                  {PET_FRAME_LABELS[petFrame].hint}
+                </span>
+              </div>
+              <div className="swRow">
+                <span className="swLabel">大小</span>
+                <div className="swSeg" data-wide role="radiogroup" aria-label="立绘大小">
+                  {PET_SCALE_OPTIONS[petFrame].map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      className="swSegBtn"
+                      data-on={Math.abs(petScale - s) < 0.001}
+                      aria-pressed={Math.abs(petScale - s) < 0.001}
+                      onClick={() => void pickScale(s)}
+                    >
+                      {s}×
+                    </button>
+                  ))}
+                </div>
+                <span className="swHint" style={{ margin: 0 }}>
+                  {sizeSummary}
+                </span>
+              </div>
+              <div className="swHint">
+                全身 3× 在 1440 高的屏上几乎占满竖屏，拖到底部会被屏幕边切住 —— 换个 1.5×~2× 更省地方。
+              </div>
+              {frameMsg ? (
+                <div className="swHotkeyMsg ok" role="status">
+                  {frameMsg}
+                </div>
+              ) : null}
+
+              <div className="swSkinPanelTitle">
+                <span>动作</span>
+                <span className="swHint" style={{ margin: 0 }}>
+                  {actionSummary}
+                </span>
+              </div>
+              <div className="swHint">
+                「固定」= 她原地不动，只保留呼吸、眨眼、说话时的小表情，画面最安静；贴边缩进时坐着，离开贴边保持站立。
+                「按时间切换」= 隔一阵自己动一下（缩放回弹、晃动，偶尔坐下歇会儿）；贴边收着的时候固定坐着，不再站坐来回换。
+              </div>
+              <div className="swRow">
+                <span className="swLabel">动作模式</span>
+                <div className="swSeg" data-wide role="radiogroup" aria-label="动作模式">
+                  {PET_ACTION_MODES.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className="swSegBtn"
+                      data-on={petActionMode === m.id}
+                      data-testid={`action-mode-${m.id}`}
+                      aria-pressed={petActionMode === m.id}
+                      onClick={() => void pickActionMode(m.id)}
+                    >
+                      {m.name}
+                    </button>
+                  ))}
+                </div>
+                <span className="swHint" style={{ margin: 0 }}>
+                  {PET_ACTION_MODES.find((m) => m.id === petActionMode)?.hint}
+                </span>
+              </div>
+              {actionMsg ? (
+                <div className="swHotkeyMsg ok" role="status">
+                  {actionMsg}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section className="swSec">
+        <div className="swSecHead">
+          <h2>怎么称呼你</h2>
+          <span className="swHint" style={{ margin: 0 }}>
+            {titleSummary}
+          </span>
+        </div>
         <div className="swHint">
           称呼会加在提醒文字前；选「少侠 / 主人」时还会先播一句称呼短音，再播地点提醒。
         </div>
@@ -2889,7 +3372,12 @@ export default function SettingsView() {
       </section>
 
       <section className="swSec">
-        <h2>气泡与播报音色</h2>
+        <div className="swSecHead">
+          <h2>气泡与播报音色</h2>
+          <span className="swHint" style={{ margin: 0 }}>
+            {bubbleSummary}
+          </span>
+        </div>
         <div className="swRow swAiVoiceRow">
           <span className="swLabel">播报音色</span>
           <div className="swAiVoiceBadge">
@@ -2940,7 +3428,12 @@ export default function SettingsView() {
       </section>
 
       <section className="swSec">
-        <h2>语音</h2>
+        <div className="swSecHead">
+          <h2>语音</h2>
+          <span className="swHint" style={{ margin: 0 }}>
+            {voiceSummary}
+          </span>
+        </div>
         <div className="swRow">
           <label className="swSwitch">
             <input

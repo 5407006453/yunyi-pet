@@ -75,6 +75,20 @@ export function isInCooldown(lastSentAt: number | undefined, cooldownMs: number,
 }
 
 /**
+ * 冷却键：封妖按「场景 + 标准地点名」各自计时。
+ *
+ * 同一地点 30 秒内不重复播；不同地点（北俱芦洲 / 蓬莱仙岛）互不影响。
+ * 没有解析出地点（例如只命中“妖怪出现”）时退回 sceneId，保持整场景防重。
+ * 非封妖场景仍沿用 sceneId。
+ */
+export function cooldownKeysForItem(item: BroadcastItem): string[] {
+  if (item.sceneId !== 'fengyao') return [item.sceneId]
+  const locations = [...new Set((item.locations ?? []).map((name) => name.trim()).filter(Boolean))]
+  if (locations.length === 0) return [item.sceneId]
+  return locations.map((name) => `${item.sceneId}_${name}`)
+}
+
+/**
  * 把一条 OCR 命中转成播报项。
  * 封妖是唯一会按“地点模式/简洁模式”改写文案的场景；其他场景沿用配置文案。
  */
@@ -167,7 +181,8 @@ export function groupBroadcasts(events: BroadcastEvent[], options: GroupOptions 
     const sceneId = item.sceneId
     const scene = sceneForMatch(event.match)
     const cooldownMs = scene?.cooldownMs ?? 5_000
-    if (isInCooldown(lastSent.get(sceneId), cooldownMs, now)) continue
+    const cooldownKeys = cooldownKeysForItem(item)
+    if (cooldownKeys.every((key) => isInCooldown(lastSent.get(key), cooldownMs, now))) continue
 
     const existing = eligible.find((entry) => entry.sceneId === sceneId)
     if (existing) {

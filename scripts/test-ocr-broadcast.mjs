@@ -172,6 +172,48 @@ ok('sceneId 冷却内不再播同一场景', () => {
   assert.equal(batches[0].items[0].sceneId, 'yacha')
 })
 
+ok('封妖地点冷却：不同地点互不影响，可各自连播', () => {
+  const events = [
+    { match: match('蓬莱仙岛', '蓬莱', '蓬莱：妖怪出现'), at: 0 },
+    { match: match('北俱芦洲', '北俱', '北俱：妖怪出现'), at: 100 }
+  ]
+  const batches = broadcast.groupBroadcasts(events, {
+    windowMs: 2_000,
+    now: 15_000,
+    lastSent: new Map([['fengyao_蓬莱仙岛', 0]])
+  })
+  assert.equal(batches.length, 1)
+  assert.deepEqual(batches[0].items[0].locations, ['北俱芦洲'])
+  assert.equal(batches[0].phrase, '北俱芦洲有妖怪了')
+})
+
+ok('封妖地点冷却：同一地点 30 秒内不重复播', () => {
+  const events = [{ match: match('北俱芦洲', '北俱', '北俱：妖怪出现'), at: 0 }]
+  const batches = broadcast.groupBroadcasts(events, {
+    windowMs: 2_000,
+    now: 5_000,
+    lastSent: new Map([['fengyao_北俱芦洲', 0]])
+  })
+  assert.equal(batches.length, 0)
+})
+
+ok('封妖无地点命中：退回 sceneId 整场景冷却', () => {
+  const events = [{ match: match('封妖', '妖怪出现', '有妖怪出现'), at: 0 }]
+  const batches = broadcast.groupBroadcasts(events, {
+    windowMs: 2_000,
+    now: 5_000,
+    lastSent: new Map([['fengyao', 0]])
+  })
+  assert.equal(batches.length, 0)
+  assert.deepEqual(broadcast.cooldownKeysForItem(broadcast.broadcastItemForMatch(events[0].match, 0)), ['fengyao'])
+})
+
+ok('封妖冷却键生成：地点名标准化为完整地名', () => {
+  const item = broadcast.broadcastItemForMatch(match('蓬莱仙岛', '蓬莱', '蓬莱：妖怪出现'), 0)
+  assert.deepEqual(broadcast.cooldownKeysForItem(item), ['fengyao_蓬莱仙岛'])
+  assert.deepEqual(broadcast.cooldownKeysForItem({ ...item, sceneId: 'yacha' }), ['yacha'])
+})
+
 ok('双服地点表：时间服 13 / 畅玩服 12，门派不进表，波月洞只在畅玩服', () => {
   assert.equal(locations.fengyaoLocationsForServer('time').length, 13)
   assert.equal(locations.fengyaoLocationsForServer('free').length, 12)
